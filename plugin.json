@@ -1,0 +1,32 @@
+{
+    "id": "niriSuite",
+    "name": "Niri Suite",
+    "description": "Hybrid scrolling + floating window manager suite for Niri inside DMS with Specular Glass controls, 64-slice Dock Genie, and 9 live theme-synced GLSL shaders.",
+    "version": "1.0.0",
+    "author": "DrVivekLinux",
+    "repo": "https://github.com/DrVivekLinux/dms-niri-suite",
+    "license": "MIT",
+    "type": "composite",
+    "compositors": [
+        "niri"
+    ],
+    "capabilities": [
+        "daemon",
+        "dankbar-widget"
+    ],
+    "icon": "view_column",
+    "components": {
+        "daemon": "./SuiteDaemon.qml",
+        "widget": "./SuiteWidget.qml"
+    },
+    "settings": "./SuiteSettings.qml",
+    "requires_dms": ">=2.2.0",
+    "dependencies": [
+        "niri"
+    ],
+    "permissions": [
+        "settings_read",
+        "settings_write",
+        "process"
+    ]
+}
