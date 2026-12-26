@@ -46,6 +46,8 @@ PanelWindow {
     }
 
     function _nudgeInputMask() {
+        if (overlay.isInteractiveResizing)
+            return;
         maskRefreshTimer.restart();
     }
 
@@ -54,7 +56,7 @@ PanelWindow {
         interval: 24
         repeat: false
         onTriggered: {
-            if (overlay.visible && overlay.liveGeomVisible && !overlay._exiting) {
+            if (overlay.visible && overlay.liveGeomVisible && !overlay._exiting && !overlay.isInteractiveResizing) {
                 overlay._maskCommitPulse = !overlay._maskCommitPulse;
             }
         }
@@ -1096,6 +1098,15 @@ PanelWindow {
     readonly property int yOffset: daemon ? Number(daemon.floatingPillYOffset ?? 0) : 0
     readonly property bool idleFadeEnabled: daemon ? Boolean(daemon.floatingPillIdleFade) : false
     readonly property real topBarClearance: daemon ? Math.max(0, Number(daemon.topBarClearance ?? 0)) : 0
+    readonly property bool isInteractiveResizing: daemon ? Boolean(daemon.isInteractiveResizing) : false
+
+    onIsInteractiveResizingChanged: {
+        if (overlay.isInteractiveResizing) {
+            overlay._closeSnapPopover();
+        } else {
+            overlay._nudgeInputMask();
+        }
+    }
     readonly property var safeArea: (daemon && daemon.safeArea) ? daemon.safeArea : ({ insetTop: topBarClearance, insetBottom: 0, insetLeft: 0, insetRight: 0 })
     readonly property real safeInsetTop: Math.max(0, Number(safeArea.insetTop ?? topBarClearance))
     readonly property real safeInsetBottom: Math.max(0, Number(safeArea.insetBottom ?? 0))
@@ -1169,10 +1180,13 @@ PanelWindow {
     readonly property real outW: (geom && geom.outputWidth > 0) ? Number(geom.outputWidth) : (targetScreen ? targetScreen.width : 1920)
     readonly property real outH: (geom && geom.outputHeight > 0) ? Number(geom.outputHeight) : (targetScreen ? targetScreen.height : 1080)
 
-    // Inset clear of the window's rounded corners so the entire tab body + fillets sit on the flat top border
+    // Inset clear of the window's rounded corners and top-right resize handle even on narrow windows
     readonly property real rawEdgeInset: isFloatingPill ? 10 : Math.max(12, cr + 6)
     readonly property real effectiveCornerInset: rawEdgeInset + baseFilletR
-    readonly property real edgeInset: Math.min(effectiveCornerInset, Math.max(0, (winW - bodyWidth) / 2))
+    readonly property real minCornerClear: 10
+    readonly property real edgeInset: winW >= (bodyWidth + minCornerClear)
+        ? Math.max(minCornerClear, Math.min(effectiveCornerInset, Math.max(minCornerClear, (winW - bodyWidth) / 2)))
+        : Math.max(0, (winW - bodyWidth) / 2)
 
     readonly property real rawBodyLeft: {
         if (!geomVisible)
@@ -2455,6 +2469,13 @@ PanelWindow {
         implicitWidth: cardW + shadowPad * 2
         implicitHeight: cardH + shadowPad * 2
 
+        mask: Region {
+            x: 0
+            y: 0
+            width: snapPopoverWindow.visible ? Math.round(snapPopoverWindow.implicitWidth) : 0
+            height: snapPopoverWindow.visible ? Math.round(snapPopoverWindow.implicitHeight) : 0
+        }
+
         Item {
             id: snapPopCard
             property bool entered: false
@@ -2601,8 +2622,8 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // Explicit numeric Region in PanelWindow coordinates (no stale Quickshell item: cache on map/restore)
-    readonly property bool maskActive: overlay.visible && overlay.liveGeomVisible && !overlay._exiting && overlay.bodyWidth > 0 && overlay.pillH > 0
+    // Explicit numeric Region in PanelWindow coordinates (empty/click-through during active resize drags)
+    readonly property bool maskActive: overlay.visible && overlay.liveGeomVisible && !overlay._exiting && !overlay.isInteractiveResizing && overlay.bodyWidth > 0 && overlay.pillH > 0
     readonly property real _rawMaskY: Math.round(overlay.pillBaseY + overlay.wsSlideY)
     readonly property real _maxMaskY: Math.max(0, overlay.outH - overlay.topBarClearance)
     readonly property real _clippedMaskTop: Math.max(0, _rawMaskY)
@@ -2641,7 +2662,7 @@ PanelWindow {
     property real pillBaseY: Math.max(0, clampedY - overlay.topBarClearance)
 
     Behavior on margins.left {
-        enabled: overlay.visible && !overlay._snapPosition && !overlay._focusSnapActive && overlay.targetWindowId === overlay._settledTargetWindowId && !overlay._exiting && !overlay.animationsOff
+        enabled: overlay.visible && !overlay._snapPosition && !overlay._focusSnapActive && !overlay.isInteractiveResizing && overlay.targetWindowId === overlay._settledTargetWindowId && !overlay._exiting && !overlay.animationsOff
         NumberAnimation {
             duration: overlay.animationsOff ? 0 : 30
             easing.type: Easing.OutCubic
@@ -2649,7 +2670,7 @@ PanelWindow {
     }
 
     Behavior on pillBaseY {
-        enabled: overlay.visible && !overlay._snapPosition && !overlay._focusSnapActive && overlay.targetWindowId === overlay._settledTargetWindowId && !overlay._exiting && !wsSpringAnim.running && !overlay.animationsOff
+        enabled: overlay.visible && !overlay._snapPosition && !overlay._focusSnapActive && !overlay.isInteractiveResizing && overlay.targetWindowId === overlay._settledTargetWindowId && !overlay._exiting && !wsSpringAnim.running && !overlay.animationsOff
         NumberAnimation {
             duration: overlay.animationsOff ? 0 : (overlay._tabMorphing ? 150 : 30)
             easing.type: Easing.OutCubic

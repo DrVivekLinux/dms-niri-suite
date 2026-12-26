@@ -45,16 +45,30 @@ PluginSettings {
         property string unit: ""
         property string zeroLabel: ""
         property string startIcon: ""
+        property bool _loading: false
 
         readonly property string formattedReadout: (zeroLabel !== "" && value === 0) ? zeroLabel : (value + unit)
 
         width: parent ? parent.width : 0
         spacing: Theme.spacingS
 
-        Component.onCompleted: {
+        function loadValue() {
             if (host && host.pluginService) {
-                value = host.loadValue(settingKey, defaultValue);
+                const loaded = host.loadValue(settingKey, defaultValue);
+                const numeric = Math.round(Number(loaded ?? defaultValue));
+                if (Number.isFinite(numeric)) {
+                    const clamped = Math.max(minimum, Math.min(maximum, numeric));
+                    if (clamped !== value) {
+                        _loading = true;
+                        value = clamped;
+                        _loading = false;
+                    }
+                }
             }
+        }
+
+        Component.onCompleted: {
+            loadValue();
         }
 
         Row {
@@ -112,6 +126,8 @@ PluginSettings {
             unit: lsRoot.unit
             wheelEnabled: false
             onSliderValueChanged: newValue => {
+                if (lsRoot._loading || newValue === lsRoot.value)
+                    return;
                 lsRoot.value = newValue;
                 if (lsRoot.host) {
                     lsRoot.host.saveValue(lsRoot.settingKey, newValue);

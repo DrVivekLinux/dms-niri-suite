@@ -166,6 +166,9 @@ PluginComponent {
     property bool _initialSnapshotReceived: false
     property bool _workspacesReceived: false
     property var _cascadeIndexByWorkspace: ({})
+    // Short-lived slot reservations so rapid spawns don't stack before IPC updates live positions
+    // { [String(winId)]: { wsId: number, x: number, y: number, expiresAt: number } }
+    property var _recentCascadeReservations: ({})
     property var _commandQueue: []
     property bool _commandBusy: false
     property bool _destroying: false
@@ -211,6 +214,12 @@ PluginComponent {
     property var _explicitTileUntil: ({})
     property var _pendingUnfloatSnapshot: ({})
 
+    // Interactive mouse-resize settling guard (260ms rolling debounce; defers bounce & KDL reloads)
+    property bool isInteractiveResizing: false
+    property int activeResizeWindowId: -1
+    property double _activeResizeUntil: 0
+    property bool _deferredStyleSync: false
+
     Component.onCompleted: {
         reloadSettings();
         loadPersistedState();
@@ -230,6 +239,7 @@ PluginComponent {
         settledFocusTimer.stop();
         autoFloatSettleTimer.stop();
         bounceGuardTimer.stop();
+        activeResizeSettleTimer.stop();
         stashActivateTimer.stop();
         minimizeCaptureTimeoutTimer.stop();
         genieRestoreHandoffTimer.stop();
@@ -1235,6 +1245,8 @@ PluginComponent {
             return false;
         if (idKey in root._maximizedFloatGeometry)
             return true;
+        if (root.isInteractiveResizing && Number(win.id) === root.activeResizeWindowId)
+            return false;
         if (!win.layout)
             return false;
         const logical = _getOutputGeometry(win.workspace_id);
@@ -2526,40 +2538,280 @@ PluginComponent {
         enqueueAction(["load-config-file"]);
     }
 
-    function _computeCascadePosition(workspaceId, cascadeIndex) {
-        const logical = _getOutputGeometry(workspaceId);
-        const outW = Math.max(320, Number(logical.width) || 1920);
-        const outH = Math.max(240, Number(logical.height) || 1080);
-        const workH = Math.max(200, outH - root.topBarClearance);
-        const winW = Math.round(outW * root.defaultFloatWidth / 100);
-        const winH = Math.round(workH * root.defaultFloatHeight / 100);
-        const minWorkY = root.preventPanelCollision ? Math.round(_getMinWorkY()) : 4;
-        const bottomSafe = 12;
-        const maxWorkX = Math.max(0, outW - winW);
-        const maxWorkY = Math.max(minWorkY, workH - winH - bottomSafe);
+    function _getNonAutoHideDockClearance(outName, outW, outH) {
+        const res = { top: 0, bottom: 0, left: 0, right: 0 };
+        let cfg = null;
+        try {
+            let screen = null;
+            if (typeof Quickshell !== "undefined" && Quickshell.screens) {
+                for (let i = 0; i < Quickshell.screens.length; i++) {
+                    if (Quickshell.screens[i].name === outName) {
+                        screen = Quickshell.screens[i];
+                        break;
+                    }
+                }
+                if (!screen && Quickshell.screens.length > 0)
+                    screen = Quickshell.screens[0];
+            }
+            if (typeof SettingsData !== "undefined") {
+                if (screen && typeof SettingsData.dockConfigsForScreen === "function") {
+                    const list = SettingsData.dockConfigsForScreen(screen);
+                    if (Array.isArray(list)) {
+                        for (let i = 0; i < list.length; i++) {
+                            if (list[i] && list[i].enabled !== false) {
+                                cfg = list[i];
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!cfg && Array.isArray(SettingsData.dockConfigs)) {
+                    for (let i = 0; i < SettingsData.dockConfigs.length; i++) {
+                        if (SettingsData.dockConfigs[i] && SettingsData.dockConfigs[i].enabled !== false) {
+                            cfg = SettingsData.dockConfigs[i];
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            return res;
+        }
+        if (!cfg || cfg.enabled === false || cfg.autoHide === true || cfg.smartAutoHide === true)
+            return res;
+        const pos = (cfg.position !== undefined) ? Number(cfg.position) : 1;
+        const iconSize = Math.max(24, Number(cfg.iconSize !== undefined ? cfg.iconSize : 43));
+        const margin = Math.max(0, Number(cfg.margin !== undefined ? cfg.margin : 8));
+        const bottomGap = Math.max(0, Number(cfg.bottomGap !== undefined ? cfg.bottomGap : 0));
+        const border = cfg.borderEnabled ? Math.max(0, Number(cfg.borderThickness ?? 1)) : 0;
+        const clearance = Math.round(iconSize + 12 + margin + bottomGap + border);
+        if (pos === 0 || pos === 4) res.top = clearance;
+        else if (pos === 2 || pos === 6) res.left = clearance;
+        else if (pos === 3 || pos === 7) res.right = clearance;
+        else res.bottom = clearance;
+        return res;
+    }
 
-        if (root.cascadeOffset <= 0) {
-            const centeredX = Math.round((outW - winW) / 2);
-            const centeredY = Math.round((workH - winH) / 2);
-            return {
-                x: Math.max(0, Math.min(maxWorkX, centeredX)),
-                y: Math.max(minWorkY, Math.min(maxWorkY, centeredY))
-            };
+    function _getCascadeBounds(workspaceId, winWOverride, winHOverride) {
+        const ws = root.workspaces[String(workspaceId)];
+        const outName = (ws && ws.output) ? String(ws.output) : "";
+        const logical = _getOutputGeometry(workspaceId);
+        const sa = _resolveSafeArea(outName, null, logical.width, logical.height);
+        const dock = _getNonAutoHideDockClearance(outName, sa.outW, sa.outH);
+
+        const defaultW = Math.round(sa.workW * root.defaultFloatWidth / 100);
+        const defaultH = Math.round(sa.workH * root.defaultFloatHeight / 100);
+        const winW = (winWOverride > 0) ? Math.round(winWOverride) : defaultW;
+        const winH = (winHOverride > 0) ? Math.round(winHOverride) : defaultH;
+
+        const padL = dock.left > 0 ? dock.left : 0;
+        const padR = dock.right > 0 ? dock.right : 12;
+        const padT = dock.top > 0 ? dock.top : 0;
+        const padB = dock.bottom > 0 ? dock.bottom : 12;
+
+        const minWorkX = padL;
+        const minWorkY = (root.preventPanelCollision ? Math.round(_getMinWorkY()) : 4) + padT;
+        const maxWorkX = Math.max(minWorkX, sa.workW - padR - winW);
+        const maxWorkY = Math.max(minWorkY, sa.workH - padB - winH);
+
+        const usableW = Math.max(0, sa.workW - dock.left - dock.right - winW);
+        const usableH = Math.max(0, sa.workH - dock.top - dock.bottom - winH);
+        const centerX = Math.max(minWorkX, Math.min(maxWorkX, Math.round(dock.left + usableW / 2)));
+        const centerY = Math.max(minWorkY, Math.min(maxWorkY, Math.round(dock.top + usableH / 2)));
+        const originX = Math.max(minWorkX, Math.min(maxWorkX, minWorkX + Math.min(48, Math.max(0, Math.round(usableW / 2)))));
+        const originY = minWorkY;
+
+        return {
+            sa: sa,
+            winW: winW,
+            winH: winH,
+            minWorkX: minWorkX,
+            minWorkY: minWorkY,
+            maxWorkX: maxWorkX,
+            maxWorkY: maxWorkY,
+            centerX: centerX,
+            centerY: centerY,
+            originX: originX,
+            originY: originY
+        };
+    }
+
+    function _recordCascadeReservation(winId, wsId, x, y) {
+        const now = Date.now();
+        const next = {};
+        const prev = root._recentCascadeReservations || {};
+        const keys = Object.keys(prev);
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            if (prev[k] && prev[k].expiresAt > now)
+                next[k] = prev[k];
+        }
+        next[String(winId)] = {
+            wsId: Number(wsId),
+            x: Math.round(x),
+            y: Math.round(y),
+            expiresAt: now + 1500
+        };
+        root._recentCascadeReservations = next;
+    }
+
+    function _isSmallTransientWindow(win) {
+        if (!win || !win.layout)
+            return false;
+        const sz = Array.isArray(win.layout.window_size)
+            ? win.layout.window_size
+            : (Array.isArray(win.layout.tile_size) ? win.layout.tile_size : null);
+        if (!sz || sz.length < 2)
+            return false;
+        const w = Number(sz[0]) || 0;
+        const h = Number(sz[1]) || 0;
+        if (w <= 0 || h <= 0)
+            return false;
+        return w < 260 || h < 180;
+    }
+
+    function _findAvailableCascadeSlot(win, workspaceId, preferSlotIndex) {
+        let winW = 0;
+        let winH = 0;
+        if (win && win.layout) {
+            const sz = Array.isArray(win.layout.tile_size)
+                ? win.layout.tile_size
+                : (Array.isArray(win.layout.window_size) ? win.layout.window_size : null);
+            if (sz && sz.length >= 2) {
+                winW = Number(sz[0]) || 0;
+                winH = Number(sz[1]) || 0;
+            }
+        }
+        const b = _getCascadeBounds(workspaceId, winW, winH);
+        const step = root.cascadeOffset;
+        if (step <= 0) {
+            return { x: b.centerX, y: b.centerY, bounds: b, occupied: false };
         }
 
-        const marginX = Math.min(48, Math.max(0, Math.round((outW - winW) / 2)));
-        const marginY = Math.max(minWorkY, Math.min(56, Math.max(minWorkY, Math.round((workH - winH) / 2))));
-        const availX = Math.max(0, outW - winW - marginX * 2);
-        const availY = Math.max(0, workH - winH - marginY - bottomSafe);
+        const selfId = win ? Number(win.id) : -1;
+        const wsNum = Number(workspaceId);
+        const now = Date.now();
+        const occupiedPts = [];
 
+        for (let i = 0; i < root.windows.length; i++) {
+            const w = root.windows[i];
+            if (!w || Number(w.id) === selfId)
+                continue;
+            if (Number(w.workspace_id) !== wsNum)
+                continue;
+            const wk = String(w.id);
+            if (_isStashWorkspaceId(w.workspace_id) || (wk in root.minimizedWindows))
+                continue;
+            if (w.is_floating !== true || _isFullscreenWindow(w) || _isEffectivelyMaximized(w))
+                continue;
+            if (!w.layout || !Array.isArray(w.layout.tile_pos_in_workspace_view) || w.layout.tile_pos_in_workspace_view.length < 2)
+                continue;
+            occupiedPts.push({
+                x: (Number(w.layout.tile_pos_in_workspace_view[0]) || 0) - b.sa.insetLeft,
+                y: (Number(w.layout.tile_pos_in_workspace_view[1]) || 0) - b.sa.insetTop
+            });
+        }
+
+        const resMap = root._recentCascadeReservations || {};
+        const rKeys = Object.keys(resMap);
+        for (let i = 0; i < rKeys.length; i++) {
+            const rk = rKeys[i];
+            if (Number(rk) === selfId)
+                continue;
+            const re = resMap[rk];
+            if (!re || re.expiresAt <= now || Number(re.wsId) !== wsNum)
+                continue;
+            occupiedPts.push({ x: re.x, y: re.y });
+        }
+
+        function isOccupied(tx, ty) {
+            for (let i = 0; i < occupiedPts.length; i++) {
+                if (Math.abs(occupiedPts[i].x - tx) <= 16 && Math.abs(occupiedPts[i].y - ty) <= 16)
+                    return true;
+            }
+            return false;
+        }
+
+        // First try clean centered slot (1st window spawns centered; subsequent windows cascade)
+        if (!isOccupied(b.centerX, b.centerY)) {
+            return { x: b.centerX, y: b.centerY, bounds: b, occupied: false };
+        }
+
+        // Step down-right from center while staying inside 4-edge safe bounds
+        for (let k = 1; k < 64; k++) {
+            const tx = b.centerX + k * step;
+            const ty = b.centerY + k * step;
+            if (tx > b.maxWorkX || ty > b.maxWorkY)
+                break;
+            if (!isOccupied(tx, ty))
+                return { x: Math.round(tx), y: Math.round(ty), bounds: b, occupied: true };
+        }
+
+        // Wrap around to top-left safe origin and scan diagonally (with horizontal row shifts)
+        for (let rowShift = 0; rowShift < 8; rowShift++) {
+            const startX = b.originX + rowShift * step;
+            if (startX > b.maxWorkX)
+                break;
+            for (let k = 0; k < 64; k++) {
+                const tx = startX + k * step;
+                const ty = b.originY + k * step;
+                if (tx > b.maxWorkX || ty > b.maxWorkY)
+                    break;
+                if (!isOccupied(tx, ty))
+                    return { x: Math.round(tx), y: Math.round(ty), bounds: b, occupied: true };
+            }
+        }
+
+        const fallback = _computeCascadePosition(workspaceId, preferSlotIndex || occupiedPts.length);
+        return { x: fallback.x, y: fallback.y, bounds: b, occupied: true };
+    }
+
+    function _maybeCascadeNewWindow(win, workspaceId) {
+        if (!win || win.id === undefined || win.id === null)
+            return false;
+        if (root.cascadeOffset <= 0)
+            return false;
+        const idKey = String(win.id);
+        if (_isPending(root._pendingRestoreUntil, idKey) || _isPending(root._unstashingUntil, idKey) || _isPending(root._pendingMinimizeUntil, idKey))
+            return false;
+        if (_isStashWorkspaceId(win.workspace_id) || (idKey in root.minimizedWindows))
+            return false;
+        if (isExcluded(win) || _isFullscreenWindow(win) || _isEffectivelyMaximized(win))
+            return false;
+        if (_isSmallTransientWindow(win))
+            return false;
+
+        const slot = _findAvailableCascadeSlot(win, workspaceId, _nextCascadeIndex(workspaceId));
+        _recordCascadeReservation(win.id, workspaceId, slot.x, slot.y);
+
+        // If the window is already placed right at the chosen free slot, skip redundant IPC
+        let alreadyAtSlot = false;
+        if (win.layout && Array.isArray(win.layout.tile_pos_in_workspace_view) && win.layout.tile_pos_in_workspace_view.length >= 2) {
+            const curWorkX = (Number(win.layout.tile_pos_in_workspace_view[0]) || 0) - slot.bounds.sa.insetLeft;
+            const curWorkY = (Number(win.layout.tile_pos_in_workspace_view[1]) || 0) - slot.bounds.sa.insetTop;
+            alreadyAtSlot = Math.abs(curWorkX - slot.x) <= 16 && Math.abs(curWorkY - slot.y) <= 16;
+        }
+        if (slot.occupied || !alreadyAtSlot) {
+            enqueueAction(_formatMoveFloatingArgs(idKey, slot.x, slot.y));
+            return true;
+        }
+        return false;
+    }
+
+    function _computeCascadePosition(workspaceId, cascadeIndex) {
+        const b = _getCascadeBounds(workspaceId, 0, 0);
+        if (root.cascadeOffset <= 0) {
+            return { x: b.centerX, y: b.centerY };
+        }
+        const availX = Math.max(0, b.maxWorkX - b.originX);
+        const availY = Math.max(0, b.maxWorkY - b.originY);
         const stepsX = Math.max(1, Math.floor(availX / root.cascadeOffset) + 1);
         const stepsY = Math.max(1, Math.floor(availY / root.cascadeOffset) + 1);
         const maxSteps = Math.max(1, Math.min(stepsX, stepsY));
         const slot = cascadeIndex % maxSteps;
-
         return {
-            x: Math.max(0, Math.min(maxWorkX, Math.round(marginX + slot * root.cascadeOffset))),
-            y: Math.max(minWorkY, Math.min(maxWorkY, Math.round(marginY + slot * root.cascadeOffset)))
+            x: Math.max(b.minWorkX, Math.min(b.maxWorkX, Math.round(b.originX + slot * root.cascadeOffset))),
+            y: Math.max(b.minWorkY, Math.min(b.maxWorkY, Math.round(b.originY + slot * root.cascadeOffset)))
         };
     }
 
@@ -2634,16 +2886,32 @@ PluginComponent {
         bounceGuardTimer.restart();
     }
 
+    function _markInteractiveResize(winId) {
+        const now = Date.now();
+        const wasActive = root.isInteractiveResizing;
+        root.activeResizeWindowId = Number(winId);
+        root._activeResizeUntil = now + 260;
+        if (!wasActive) {
+            root.isInteractiveResizing = true;
+            _publish("isInteractiveResizing", true);
+        }
+        activeResizeSettleTimer.interval = 260;
+        activeResizeSettleTimer.restart();
+    }
+
     function _enforceBounceOnActiveWorkspace() {
         if (root._destroying || !root.preventPanelCollision)
             return;
+        const now = Date.now();
+        if (root.isInteractiveResizing || now < root._activeResizeUntil) {
+            _scheduleBounceSweep(Math.max(80, root._activeResizeUntil - now + 40));
+            return;
+        }
         const activeWsId = root.activeWorkspaceId;
         if (activeWsId < 0 || _isStashWorkspaceId(activeWsId))
             return;
         if (getWorkspaceMode(activeWsId) !== "float")
             return;
-
-        const now = Date.now();
         const wsActive = root.workspaces[String(activeWsId)];
         const outNameActive = (wsActive && wsActive.output) ? String(wsActive.output) : "";
         const logical = _getOutputGeometry(activeWsId);
@@ -2728,8 +2996,11 @@ PluginComponent {
         if (!win || win.id === undefined || win.id === null)
             return;
         const idStr = String(win.id);
-        const pos = _computeCascadePosition(workspaceId, cascadeIndex);
+        const pos = (cascadeIndex !== undefined && cascadeIndex !== null)
+            ? _computeCascadePosition(workspaceId, cascadeIndex)
+            : _findAvailableCascadeSlot(win, workspaceId, _nextCascadeIndex(workspaceId));
 
+        _recordCascadeReservation(win.id, workspaceId, pos.x, pos.y);
         enqueueAction(["move-window-to-floating", "--id", idStr]);
         enqueueAction(["set-window-width", "--id", idStr, root.defaultFloatWidth + "%"]);
         enqueueAction(["set-window-height", "--id", idStr, root.defaultFloatHeight + "%"]);
@@ -4322,6 +4593,8 @@ PluginComponent {
             return false;
         if (idKey in root._maximizedFloatGeometry)
             return true;
+        if (root.isInteractiveResizing && Number(win.id) === root.activeResizeWindowId)
+            return false;
         if (!win.layout || !Array.isArray(win.layout.window_size))
             return false;
         const logical = _getOutputGeometry(win.workspace_id);
@@ -4345,13 +4618,14 @@ PluginComponent {
         return outW > 0 && outH > 0 && winW >= outW - 1 && winH >= outH - 1;
     }
 
-    function _scheduleAutoFloatCheck(winId, wsId, delayMs, attempts) {
+    function _scheduleAutoFloatCheck(winId, wsId, delayMs, attempts, needsCascade) {
         const idKey = String(winId);
         const next = Object.assign({}, root._pendingAutoFloat);
         next[idKey] = {
             winId: Number(winId),
             wsId: Number(wsId),
             attempts: attempts,
+            needsCascade: Boolean(needsCascade),
             nextCheckAt: Date.now() + delayMs
         };
         root._pendingAutoFloat = next;
@@ -4409,19 +4683,25 @@ PluginComponent {
                 continue;
 
             if (win.is_floating !== true) {
-                applyFloatLayout(win, wsId, _nextCascadeIndex(wsId));
+                applyFloatLayout(win, wsId, null);
                 // One verification retry for Electron/XWayland apps (e.g. Obsidian, Brave/Chromium) that revert initial configure
                 if (item.attempts < 1) {
                     nextPending[idKey] = {
                         winId: item.winId,
                         wsId: wsId,
                         attempts: item.attempts + 1,
+                        needsCascade: false,
                         nextCheckAt: now + 150
                     };
                     earliestWait = earliestWait === 0 ? 150 : Math.min(earliestWait, 150);
                 }
-            } else if (_windowShouldTriggerBounce(win)) {
-                _scheduleBounceSweep(120);
+            } else {
+                if (item.needsCascade) {
+                    _maybeCascadeNewWindow(win, wsId);
+                }
+                if (_windowShouldTriggerBounce(win)) {
+                    _scheduleBounceSweep(120);
+                }
             }
 
             if (win.is_focused === true) {
@@ -5246,10 +5526,13 @@ PluginComponent {
             const wsId = Number(win.workspace_id);
             const scrollingTransition = root._modeTransitionInFlight && root._modeTransitionTarget === "scroll";
             const onCurrentWs = root.activeWorkspaceId < 0 || wsId === root.activeWorkspaceId;
-            if (onCurrentWs && !scrollingTransition && getWorkspaceMode(wsId) === "float" && !isExcluded(win) && !_isFullscreenWindow(win)) {
-                // Skip redundant post-open IPC float/resize when Niri's open-time rule already nailed it
-                if (!_isWindowAlreadyAtDefaultFloat(win, wsId)) {
-                    _scheduleAutoFloatCheck(win.id, wsId, 100, 0);
+            const isRestoring = _isPending(root._pendingRestoreUntil, idKey) || _isPending(root._unstashingUntil, idKey) || (idKey in root.minimizedWindows);
+            if (onCurrentWs && !scrollingTransition && !isRestoring && getWorkspaceMode(wsId) === "float" && !isExcluded(win) && !_isFullscreenWindow(win)) {
+                if (_isWindowAlreadyAtDefaultFloat(win, wsId)) {
+                    // Frame-zero open-floating rule handled size & mode; still cascade away from occupied slots
+                    _maybeCascadeNewWindow(win, wsId);
+                } else {
+                    _scheduleAutoFloatCheck(win.id, wsId, 100, 0, true);
                 }
             }
         }
@@ -5294,6 +5577,11 @@ PluginComponent {
             const nextPending = Object.assign({}, root._pendingAutoFloat);
             delete nextPending[idKey];
             root._pendingAutoFloat = nextPending;
+        }
+        if (idKey in root._recentCascadeReservations) {
+            const nextRes = Object.assign({}, root._recentCascadeReservations);
+            delete nextRes[idKey];
+            root._recentCascadeReservations = nextRes;
         }
         if (idKey in root._bounceCooldownUntil) {
             const nextCool = Object.assign({}, root._bounceCooldownUntil);
@@ -5421,6 +5709,29 @@ PluginComponent {
                 focusedLayoutChanged = true;
 
             const winIdKey = String(winId);
+            const prevSz = (prevWin && prevWin.layout && Array.isArray(prevWin.layout.tile_size))
+                ? prevWin.layout.tile_size
+                : ((prevWin && prevWin.layout && Array.isArray(prevWin.layout.window_size)) ? prevWin.layout.window_size : null);
+            const nextSz = (layout && Array.isArray(layout.tile_size))
+                ? layout.tile_size
+                : ((layout && Array.isArray(layout.window_size)) ? layout.window_size : null);
+            const isSizeChange = Boolean(
+                prevSz && nextSz && prevSz.length >= 2 && nextSz.length >= 2
+                && (Math.abs((Number(nextSz[0]) || 0) - (Number(prevSz[0]) || 0)) >= 1
+                    || Math.abs((Number(nextSz[1]) || 0) - (Number(prevSz[1]) || 0)) >= 1)
+            );
+            const isProgrammatic = _isPending(root._snapTransitionUntil, winIdKey)
+                || _isPending(root._maxFloatTransitionUntil, winIdKey)
+                || _isPending(root._explicitTileUntil, winIdKey)
+                || _isPending(root._pendingRestoreUntil, winIdKey)
+                || _isPending(root._pendingMinimizeUntil, winIdKey);
+            if (isSizeChange && !isProgrammatic && nextWin.is_floating === true
+                && !_isStashWorkspaceId(nextWin.workspace_id)
+                && getWorkspaceMode(nextWin.workspace_id) === "float"
+                && (Number(winId) === root.focusedWindowId || Number(nextWin.workspace_id) === root.activeWorkspaceId)) {
+                _markInteractiveResize(winId);
+            }
+
             // Catch deferred native maximize when Niri emits is_floating: false before the [outW, workH] layout update
             if (winIdKey in root._pendingUnfloatSnapshot) {
                 const buf = root._pendingUnfloatSnapshot[winIdKey];
@@ -5448,7 +5759,12 @@ PluginComponent {
                     const nextMax = Object.assign({}, root._maximizedFloatGeometry);
                     delete nextMax[winIdKey];
                     root._maximizedFloatGeometry = nextMax;
-                    _syncFloatStyleFile();
+                    // Never call load-config-file mid-resize (cancels Niri's active pointer grab)
+                    if (root.isInteractiveResizing || Date.now() < root._activeResizeUntil) {
+                        root._deferredStyleSync = true;
+                    } else {
+                        _syncFloatStyleFile();
+                    }
                 }
             }
 
@@ -5467,7 +5783,7 @@ PluginComponent {
                 }
             }
 
-            if (_windowShouldTriggerBounce(nextWin)) {
+            if (!root.isInteractiveResizing && Date.now() >= root._activeResizeUntil && _windowShouldTriggerBounce(nextWin)) {
                 needsBounceSweep = true;
             }
         }
@@ -5546,6 +5862,27 @@ PluginComponent {
         repeat: false
         running: false
         onTriggered: root._enforceBounceOnActiveWorkspace()
+    }
+
+    Timer {
+        id: activeResizeSettleTimer
+        interval: 260
+        repeat: false
+        running: false
+        onTriggered: {
+            if (root._destroying)
+                return;
+            root.isInteractiveResizing = false;
+            root.activeResizeWindowId = -1;
+            root._activeResizeUntil = 0;
+            _publish("isInteractiveResizing", false);
+            if (root._deferredStyleSync) {
+                root._deferredStyleSync = false;
+                _syncFloatStyleFile();
+            }
+            _refreshActiveWindow();
+            _scheduleBounceSweep(60);
+        }
     }
 
     Timer {
@@ -6210,6 +6547,8 @@ PluginComponent {
                 minWorkY: root._getMinWorkY(),
                 maximizedFloatCount: Object.keys(root._maximizedFloatGeometry).length,
                 snappedFloatCount: Object.keys(root._snappedFloatState).length,
+                isInteractiveResizing: root.isInteractiveResizing,
+                activeResizeWindowId: root.activeResizeWindowId,
                 focusedWindowGeometry: root.focusedWindowGeometry
             });
         }
