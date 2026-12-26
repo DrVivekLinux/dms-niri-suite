@@ -433,7 +433,7 @@ PluginComponent {
 
                 Rectangle {
                     width: 1
-                    height: Math.max(12, root.actionIconPx)
+                    height: Math.max(Theme.spacingM, root.actionIconPx)
                     color: Theme.outlineVariant
                     opacity: 0.7
                     anchors.verticalCenter: parent.verticalCenter
@@ -633,7 +633,7 @@ PluginComponent {
 
                 Rectangle {
                     width: 1
-                    height: Math.max(12, root.actionIconPx)
+                    height: Math.max(Theme.spacingM, root.actionIconPx)
                     color: Theme.outlineVariant
                     opacity: 0.7
                     anchors.verticalCenter: parent.verticalCenter
@@ -645,7 +645,7 @@ PluginComponent {
                     Rectangle {
                         id: minAppChip
                         required property var modelData
-                        width: root.actionBtnSize + (minAppChip.modelData.count > 1 ? 6 : 0)
+                        width: root.actionBtnSize + (minAppChip.modelData.count > 1 ? (Theme.spacingXS + Theme.spacingXXS) : 0)
                         height: root.actionBtnSize
                         radius: Theme.cornerRadiusSmall
                         color: minAppMouse.containsMouse ? Theme.surfaceHover : "transparent"
@@ -715,8 +715,8 @@ PluginComponent {
                 visible: root.minimizedCount > 0 && (root.minimizeTarget === "popout" || (root.minimizeTarget === "dock" && root.showDockFallbackBadge))
                 radius: Theme.cornerRadiusSmall
                 color: badgeMouse.containsMouse ? Theme.primaryContainer : Theme.primary
-                implicitWidth: Math.max(18, minimizedLabel.implicitWidth + Theme.spacingXS * 2)
-                implicitHeight: Math.max(16, minimizedLabel.implicitHeight + Theme.spacingXXS)
+                implicitWidth: Math.max(Theme.iconSizeSmall + Theme.spacingXXS, minimizedLabel.implicitWidth + Theme.spacingXS * 2)
+                implicitHeight: Math.max(Theme.iconSizeSmall, minimizedLabel.implicitHeight + Theme.spacingXXS)
                 anchors.verticalCenter: parent.verticalCenter
 
                 StyledText {
@@ -781,7 +781,7 @@ PluginComponent {
     PluginPopout {
         id: flowPopout
         pluginId: root.pluginId
-        contentWidth: 360
+        contentWidth: Math.round(Theme.iconSizeLarge * 11 + Theme.spacingS)
         contentHeight: 0
         pluginContent: flowPopoutContent
     }

@@ -794,7 +794,7 @@ PanelWindow {
                         height: halfBtn.zone === "center"
                             ? Math.round(parent.height * 0.68)
                             : parent.height
-                        radius: 2
+                        radius: Theme.cornerRadiusXXS
                         color: halfBtn.isHovered
                             ? Theme.withAlpha(Theme.primary, 0.55)
                             : Theme.withAlpha(Theme.surfaceVariantText, 0.35)
@@ -1099,7 +1099,7 @@ PanelWindow {
         if (!geomVisible)
             return 0;
         if (isFloatingPill)
-            return outerTop - pillH - 6 + yOffset;
+            return outerTop - pillH - (Theme.spacingXS + Theme.spacingXXS) + yOffset;
         return outerTop - pillH + attachNudge;
     }
 
@@ -1109,7 +1109,7 @@ PanelWindow {
 
     // Independent concave shoulder fillets (5-6px radius) clamped cleanly inside the window's flat top edge
     readonly property int baseFilletR: (isStickyTab && isBordered && (isInvertedDropTab || !clampedAtTopBar))
-        ? Math.min(6, Math.max(5, rw + 3))
+        ? Math.min(Theme.spacingXS + Theme.spacingXXS, Math.max(Theme.spacingXS + 1, rw + Theme.spacingXXS + 1))
         : 0
 
     // Exact border-continuation height: pillH + rw when bordered & upright (nothing dips into window interior)
@@ -1134,9 +1134,9 @@ PanelWindow {
     readonly property real outH: (geom && geom.outputHeight > 0) ? Number(geom.outputHeight) : (targetScreen ? targetScreen.height : 1080)
 
     // Inset clear of the window's rounded corners and top-right resize handle even on narrow windows
-    readonly property real rawEdgeInset: isFloatingPill ? 10 : Math.max(12, cr + 6)
+    readonly property real rawEdgeInset: isFloatingPill ? (Theme.spacingS + Theme.spacingXXS) : Math.max(Theme.spacingM, cr + Theme.spacingXS + Theme.spacingXXS)
     readonly property real effectiveCornerInset: rawEdgeInset + baseFilletR
-    readonly property real minCornerClear: 10
+    readonly property real minCornerClear: Theme.spacingS + Theme.spacingXXS
     readonly property real edgeInset: winW >= (bodyWidth + minCornerClear)
         ? Math.max(minCornerClear, Math.min(effectiveCornerInset, Math.max(minCornerClear, (winW - bodyWidth) / 2)))
         : Math.max(0, (winW - bodyWidth) / 2)

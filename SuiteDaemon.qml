@@ -1179,6 +1179,13 @@ PluginComponent {
         };
     }
 
+    function _getWorkspaceSafeArea(wsId) {
+        const ws = root.workspaces[String(wsId)];
+        const outName = (ws && ws.output) ? String(ws.output) : (Object.keys(root.outputs)[0] || "");
+        const logical = _getOutputGeometry(wsId);
+        return _resolveSafeArea(outName, null, logical.width, logical.height);
+    }
+
     function _updateTopBarClearance() {
         const ws = root.workspaces[String(root.activeWorkspaceId)];
         const outName = (ws && ws.output) ? String(ws.output) : (Object.keys(root.outputs)[0] || "");
@@ -3083,11 +3090,12 @@ PluginComponent {
 
             const posX = Number(win.layout.tile_pos_in_workspace_view[0]) || 0;
             const posY = Number(win.layout.tile_pos_in_workspace_view[1]) || 0;
-            const workY = posY - root.topBarClearance;
+            const workX = posX - sa.insetLeft;
+            const workY = posY - sa.insetTop;
             const winW = Array.isArray(win.layout.tile_size) ? (Number(win.layout.tile_size[0]) || 0) : 0;
-            const minOutputX = winW > 0 ? Math.min(0, 120 - winW) : -200;
+            const minOutputX = sa.insetLeft + (winW > 0 ? Math.min(0, 120 - winW) : -200);
 
-            let targetWorkX = Math.max(0, Math.round(posX));
+            let targetWorkX = Math.max(0, Math.round(workX));
             let targetWorkY = Math.round(workY);
             let needsMove = false;
 
@@ -3095,15 +3103,15 @@ PluginComponent {
                 targetWorkY = minWorkY;
                 needsMove = true;
             } else if (posY > maxOutputY) {
-                targetWorkY = Math.max(minWorkY, Math.round(maxOutputY - root.topBarClearance));
+                targetWorkY = Math.max(minWorkY, Math.round(maxOutputY - sa.insetTop));
                 needsMove = true;
             }
 
             if (posX < minOutputX) {
-                targetWorkX = Math.max(0, Math.round(minOutputX));
+                targetWorkX = Math.max(0, Math.round(minOutputX - sa.insetLeft));
                 needsMove = true;
             } else if (posX > maxOutputX) {
-                targetWorkX = Math.max(0, Math.round(maxOutputX));
+                targetWorkX = Math.max(0, Math.round(maxOutputX - sa.insetLeft));
                 needsMove = true;
             }
 
@@ -3182,9 +3190,11 @@ PluginComponent {
             : (Array.isArray(win.layout.window_size) ? win.layout.window_size : null);
         if (!pos && !sz)
             return null;
-        const workY = pos ? Math.max(0, Math.round((Number(pos[1]) || 0) - root.topBarClearance)) : null;
+        const sa = _getWorkspaceSafeArea(win.workspace_id);
+        const workX = pos ? Math.max(0, Math.round((Number(pos[0]) || 0) - sa.insetLeft)) : null;
+        const workY = pos ? Math.max(0, Math.round((Number(pos[1]) || 0) - sa.insetTop)) : null;
         return {
-            workX: pos ? Math.max(0, Math.round(Number(pos[0]) || 0)) : null,
+            workX: workX,
             workY: workY,
             width: sz ? Math.max(100, Math.round(Number(sz[0]) || 0)) : null,
             height: sz ? Math.max(80, Math.round(Number(sz[1]) || 0)) : null
@@ -3230,23 +3240,24 @@ PluginComponent {
             : (win ? win.workspace_id : root.activeWorkspaceId);
         const ws = root.workspaces[String(wsId)];
         const outName = (ws && ws.output) ? String(ws.output) : (Object.keys(root.outputs)[0] || "");
-        const logical = _getOutputGeometry(wsId);
-        const outW = Math.max(320, Number(logical.width) || 1920);
-        const outH = Math.max(240, Number(logical.height) || 1080);
-        const workH = Math.max(200, outH - root.topBarClearance);
+        const sa = _getWorkspaceSafeArea(wsId);
+        const outW = sa.outW;
+        const outH = sa.outH;
+        const workW = sa.workW;
+        const workH = sa.workH;
         const defaultR = Math.max(0, Number(root.detectedCornerRadius) || 0);
 
         if (wasFloating && entry && entry.geom) {
             const g = entry.geom;
-            const w = (g.width && g.width >= 100) ? Math.round(Number(g.width)) : Math.round(outW * root.defaultFloatWidth / 100);
+            const w = (g.width && g.width >= 100) ? Math.round(Number(g.width)) : Math.round(workW * root.defaultFloatWidth / 100);
             const h = (g.height && g.height >= 80) ? Math.round(Number(g.height)) : Math.round(workH * root.defaultFloatHeight / 100);
             const isMaxOrHalf = Boolean(g.height && g.height >= workH - 12);
-            const isFullMax = Boolean(isMaxOrHalf && g.width && g.width >= outW - 24);
+            const isFullMax = Boolean(isMaxOrHalf && g.width && g.width >= workW - 24);
             const minWorkY = (root.preventPanelCollision && !isMaxOrHalf) ? Math.round(_getMinWorkY()) : 0;
-            const x = (g.workX !== null && g.workX !== undefined)
+            const x = Math.round(sa.insetLeft + ((g.workX !== null && g.workX !== undefined)
                 ? Math.max(0, Math.round(Number(g.workX)))
-                : Math.round((outW - w) / 2);
-            const y = Math.round(root.topBarClearance + ((g.workY !== null && g.workY !== undefined)
+                : Math.round((workW - w) / 2)));
+            const y = Math.round(sa.insetTop + ((g.workY !== null && g.workY !== undefined)
                 ? Math.max(minWorkY, Math.round(Number(g.workY)))
                 : minWorkY));
             return {
@@ -3263,14 +3274,14 @@ PluginComponent {
 
         const winSz = (win && win.layout) ? (win.layout.window_size || win.layout.tile_size) : null;
         const w = (Array.isArray(winSz) && winSz.length >= 2 && Number(winSz[0]) > 40)
-            ? Math.min(outW, Math.round(Number(winSz[0])))
-            : Math.round(outW * root.defaultFloatWidth / 100);
+            ? Math.min(workW, Math.round(Number(winSz[0])))
+            : Math.round(workW * root.defaultFloatWidth / 100);
         const h = (Array.isArray(winSz) && winSz.length >= 2 && Number(winSz[1]) > 40)
             ? Math.min(workH, Math.round(Number(winSz[1])))
             : Math.round(workH * root.defaultFloatHeight / 100);
         return {
-            x: Math.round((outW - w) / 2),
-            y: Math.round(root.topBarClearance + Math.max(0, (workH - h) / 2)),
+            x: Math.round(sa.insetLeft + Math.max(0, (workW - w) / 2)),
+            y: Math.round(sa.insetTop + Math.max(0, (workH - h) / 2)),
             width: w,
             height: h,
             radius: defaultR,
@@ -3574,10 +3585,8 @@ PluginComponent {
         }
         if (wasFloating && entry && entry.geom) {
             const g = entry.geom;
-            const logical = _getOutputGeometry(target && target.wsId >= 0 ? target.wsId : (win ? win.workspace_id : root.activeWorkspaceId));
-            const outW = Math.max(320, Number(logical.width) || 1920);
-            const outH = Math.max(240, Number(logical.height) || 1080);
-            const workH = Math.max(200, outH - root.topBarClearance);
+            const saR = _getWorkspaceSafeArea(target && target.wsId >= 0 ? target.wsId : (win ? win.workspace_id : root.activeWorkspaceId));
+            const workH = saR.workH;
             const isMaxOrHalf = Boolean(g.height && g.height >= workH - 12);
             const minWorkY = (root.preventPanelCollision && !isMaxOrHalf) ? Math.round(_getMinWorkY()) : 0;
             _markPending("_snapTransitionUntil", idKey, 450);
@@ -3717,18 +3726,17 @@ PluginComponent {
         let parkX = null;
         let parkY = null;
         if (!canVeil && meta.wasFloating && meta.geom && meta.geom.workX !== null && meta.geom.workY !== null) {
-            const logicalP = _getOutputGeometry(originWsId);
-            const outHP = Math.max(240, Number(logicalP.height) || 1080);
-            const workHP = Math.max(200, outHP - root.topBarClearance);
+            const saP = _getWorkspaceSafeArea(originWsId);
+            const workHP = saP.workH;
             const origH = Number(meta.geom.height) || 400;
             const isMaxOrHalf = origH >= workHP - 12;
             if (!isMaxOrHalf) {
-                const origOutY = root.topBarClearance + Number(meta.geom.workY);
-                const maxParkOutY = outHP - Math.max(120, Math.min(origH, outHP - 80));
+                const origOutY = saP.insetTop + Number(meta.geom.workY);
+                const maxParkOutY = saP.outH - saP.insetBottom - Math.max(120, Math.min(origH, saP.workH - 80));
                 const parkOutY = Math.min(origOutY + 110, maxParkOutY);
                 if (parkOutY > origOutY + 4) {
                     parkX = Math.max(0, Math.round(Number(meta.geom.workX)));
-                    parkY = Math.max(0, Math.round(parkOutY - root.topBarClearance));
+                    parkY = Math.max(0, Math.round(parkOutY - saP.insetTop));
                 }
             }
         }
@@ -4121,23 +4129,20 @@ PluginComponent {
             }
 
             // Maximize in-place within the floating layer (100% fills exact working area on Niri 26.04)
-            const logical = _getOutputGeometry(win.workspace_id);
-            const outW = Math.max(320, Number(logical.width) || 1920);
-            const outH = Math.max(240, Number(logical.height) || 1080);
-            const workH = Math.max(200, outH - root.topBarClearance);
+            const sa = _getWorkspaceSafeArea(win.workspace_id);
             const pos = (win.layout && Array.isArray(win.layout.tile_pos_in_workspace_view))
                 ? win.layout.tile_pos_in_workspace_view
-                : [0, root.topBarClearance];
+                : [sa.insetLeft, sa.insetTop];
             const size = (win.layout && Array.isArray(win.layout.tile_size))
                 ? win.layout.tile_size
                 : ((win.layout && Array.isArray(win.layout.window_size))
                     ? win.layout.window_size
-                    : [Math.round(outW * root.defaultFloatWidth / 100), Math.round(workH * root.defaultFloatHeight / 100)]);
+                    : [Math.round(sa.workW * root.defaultFloatWidth / 100), Math.round(sa.workH * root.defaultFloatHeight / 100)]);
 
             const nextMax = Object.assign({}, root._maximizedFloatGeometry);
             nextMax[idKey] = {
-                workX: Math.max(0, Math.round(Number(pos[0]) || 0)),
-                workY: Math.max(0, Math.round((Number(pos[1]) || 0) - root.topBarClearance)),
+                workX: Math.max(0, Math.round((Number(pos[0]) || 0) - sa.insetLeft)),
+                workY: Math.max(0, Math.round((Number(pos[1]) || 0) - sa.insetTop)),
                 width: Math.max(200, Math.round(Number(size[0]) || 800)),
                 height: Math.max(150, Math.round(Number(size[1]) || 600))
             };
@@ -4186,15 +4191,13 @@ PluginComponent {
     function _publishSnapZoneRects() {
         const wsId = root.activeWorkspaceId;
         const ws = root.workspaces[String(wsId)];
-        const logical = _getOutputGeometry(wsId);
+        const sa = _getWorkspaceSafeArea(wsId);
         const outName = ws && ws.output ? String(ws.output) : "";
-        const outW = Math.max(320, Number(logical.width) || 1920);
-        const outH = Math.max(240, Number(logical.height) || 1080);
         const dummyWin = root.activeWindow || { workspace_id: wsId };
         const rad = Math.max(0, Math.round(Number(root.detectedCornerRadius) || 0));
         const toOut = g => ({
-            x: Math.round(g.x),
-            y: Math.round(g.y + root.topBarClearance),
+            x: Math.round(g.x + sa.insetLeft),
+            y: Math.round(g.y + sa.insetTop),
             width: Math.round(g.width),
             height: Math.round(g.height),
             radius: rad
@@ -4204,8 +4207,8 @@ PluginComponent {
             center: toOut(_getTargetSnapGeometry(dummyWin, "center", null)),
             right: toOut(_getTargetSnapGeometry(dummyWin, "right", null)),
             output: outName,
-            outputWidth: outW,
-            outputHeight: outH
+            outputWidth: sa.outW,
+            outputHeight: sa.outH
         };
         root.snapZoneRects = rects;
         _publish("snapZoneRects", rects);
@@ -4213,10 +4216,9 @@ PluginComponent {
 
     function _getTargetSnapGeometry(win, zone, saved) {
         const wsId = win ? win.workspace_id : root.activeWorkspaceId;
-        const logical = _getOutputGeometry(wsId);
-        const workW = Math.max(320, Math.round(Number(logical.width) || 1920));
-        const outH = Math.max(240, Math.round(Number(logical.height) || 1080));
-        const workH = Math.max(200, Math.round(outH - root.topBarClearance));
+        const sa = _getWorkspaceSafeArea(wsId);
+        const workW = Math.max(320, Math.round(sa.workW));
+        const workH = Math.max(200, Math.round(sa.workH));
         const topY = root.preventPanelCollision ? Math.round(_getMinWorkY()) : 0;
         const gap = Math.max(6, Math.round(root.detectedBorderWidth) * 2);
         const outer = Math.floor(gap / 2);
@@ -4309,21 +4311,18 @@ PluginComponent {
         } else if (maxBase) {
             baseGeom = maxBase;
         } else {
-            const logical = _getOutputGeometry(wsId);
-            const outW = Math.max(320, Number(logical.width) || 1920);
-            const outH = Math.max(240, Number(logical.height) || 1080);
-            const workH = Math.max(200, outH - root.topBarClearance);
+            const sa = _getWorkspaceSafeArea(wsId);
             const pos = (win.layout && Array.isArray(win.layout.tile_pos_in_workspace_view))
                 ? win.layout.tile_pos_in_workspace_view
-                : [0, root.topBarClearance + _getMinWorkY()];
+                : [sa.insetLeft, sa.insetTop + _getMinWorkY()];
             const sz = (win.layout && Array.isArray(win.layout.tile_size))
                 ? win.layout.tile_size
                 : ((win.layout && Array.isArray(win.layout.window_size))
                     ? win.layout.window_size
-                    : [Math.round(outW * root.defaultFloatWidth / 100), Math.round(workH * root.defaultFloatHeight / 100)]);
+                    : [Math.round(sa.workW * root.defaultFloatWidth / 100), Math.round(sa.workH * root.defaultFloatHeight / 100)]);
             baseGeom = {
-                workX: Math.max(0, Math.round(Number(pos[0]) || 0)),
-                workY: Math.max(0, Math.round((Number(pos[1]) || 0) - root.topBarClearance)),
+                workX: Math.max(0, Math.round((Number(pos[0]) || 0) - sa.insetLeft)),
+                workY: Math.max(0, Math.round((Number(pos[1]) || 0) - sa.insetTop)),
                 width: Math.max(200, Math.round(Number(sz[0]) || 800)),
                 height: Math.max(150, Math.round(Number(sz[1]) || 600))
             };
@@ -4422,21 +4421,18 @@ PluginComponent {
     // Explicit floating/tiling action (never uses blind toggle-window-floating)
     function _captureFloatGeom(win) {
         const wsId = win ? win.workspace_id : root.activeWorkspaceId;
-        const logical = _getOutputGeometry(wsId);
-        const outW = Math.max(320, Number(logical.width) || 1920);
-        const outH = Math.max(240, Number(logical.height) || 1080);
-        const workH = Math.max(200, outH - root.topBarClearance);
+        const sa = _getWorkspaceSafeArea(wsId);
         const pos = (win && win.layout && Array.isArray(win.layout.tile_pos_in_workspace_view))
             ? win.layout.tile_pos_in_workspace_view
-            : [0, root.topBarClearance + (root.preventPanelCollision ? _getMinWorkY() : 0)];
+            : [sa.insetLeft, sa.insetTop + (root.preventPanelCollision ? _getMinWorkY() : 0)];
         const sz = (win && win.layout && Array.isArray(win.layout.tile_size))
             ? win.layout.tile_size
             : ((win && win.layout && Array.isArray(win.layout.window_size))
                 ? win.layout.window_size
-                : [Math.round(outW * root.defaultFloatWidth / 100), Math.round(workH * root.defaultFloatHeight / 100)]);
+                : [Math.round(sa.workW * root.defaultFloatWidth / 100), Math.round(sa.workH * root.defaultFloatHeight / 100)]);
         return {
-            workX: Math.max(0, Math.round(Number(pos[0]) || 0)),
-            workY: Math.max(0, Math.round((Number(pos[1]) || 0) - root.topBarClearance)),
+            workX: Math.max(0, Math.round((Number(pos[0]) || 0) - sa.insetLeft)),
+            workY: Math.max(0, Math.round((Number(pos[1]) || 0) - sa.insetTop)),
             width: Math.max(200, Math.round(Number(sz[0]) || 800)),
             height: Math.max(150, Math.round(Number(sz[1]) || 600))
         };
@@ -4444,7 +4440,7 @@ PluginComponent {
 
     // Verified Niri 26.04 signature for xdg_toplevel.set_maximized / maximize-window-to-edges on a floating window:
     // is_floating flips true -> false, pos_in_scrolling_layout != null, tile_pos_in_workspace_view == null,
-    // and tile_size matches the exact working area (outW x workH, strictly smaller than fullscreen outH).
+    // and tile_size matches the exact working area (workW x workH, strictly smaller than fullscreen outH).
     function _isNativeMaximizedSignature(win) {
         if (!win || win.is_floating === true || !win.layout)
             return false;
@@ -4453,15 +4449,12 @@ PluginComponent {
         const sz = Array.isArray(win.layout.tile_size) ? win.layout.tile_size : win.layout.window_size;
         if (!Array.isArray(sz) || sz.length < 2)
             return false;
-        const logical = _getOutputGeometry(win.workspace_id);
-        const outW = Number(logical.width) || 0;
-        const outH = Number(logical.height) || 0;
-        if (outW <= 0 || outH <= 0)
+        const sa = _getWorkspaceSafeArea(win.workspace_id);
+        if (sa.outW <= 0 || sa.outH <= 0)
             return false;
-        const workH = Math.max(1, outH - root.topBarClearance);
         const tileW = Number(sz[0]) || 0;
         const tileH = Number(sz[1]) || 0;
-        return tileW >= outW - 8 && tileH >= workH - 8 && tileH < outH - 1;
+        return tileW >= sa.workW - 8 && tileH >= sa.workH - 8 && (tileH < sa.outH - 1 || tileW < sa.outW - 1);
     }
 
     function _tryInterceptNativeMaximize(win, prevWin) {
@@ -5823,14 +5816,11 @@ PluginComponent {
             if ((winIdKey in root._maximizedFloatGeometry)
                 && !_isPending(root._maxFloatTransitionUntil, winIdKey)
                 && !_isPending(root._snapTransitionUntil, winIdKey)) {
-                const logical = _getOutputGeometry(nextWin.workspace_id);
-                const outW = Number(logical.width) || 1920;
-                const outH = Number(logical.height) || 1080;
-                const workH = Math.max(1, outH - root.topBarClearance);
+                const saMax = _getWorkspaceSafeArea(nextWin.workspace_id);
                 const pos = layout && Array.isArray(layout.tile_pos_in_workspace_view) ? layout.tile_pos_in_workspace_view : null;
                 const sz = layout && Array.isArray(layout.tile_size) ? layout.tile_size : null;
-                const movedAway = pos && (Math.abs(Number(pos[0])) > 4 || Math.abs(Number(pos[1]) - root.topBarClearance) > 4);
-                const shrunk = sz && (Number(sz[0]) < outW - 24 || Number(sz[1]) < workH - 24);
+                const movedAway = pos && (Math.abs((Number(pos[0]) - saMax.insetLeft)) > 4 || Math.abs((Number(pos[1]) - saMax.insetTop)) > 4);
+                const shrunk = sz && (Number(sz[0]) < saMax.workW - 24 || Number(sz[1]) < saMax.workH - 24);
                 if (movedAway || shrunk) {
                     const nextMax = Object.assign({}, root._maximizedFloatGeometry);
                     delete nextMax[winIdKey];
@@ -5845,12 +5835,13 @@ PluginComponent {
             }
 
             if ((winIdKey in root._snappedFloatState) && !_isPending(root._snapTransitionUntil, winIdKey)) {
+                const saSnap = _getWorkspaceSafeArea(nextWin.workspace_id);
                 const snapEntry = root._snappedFloatState[winIdKey];
                 const expected = _getTargetSnapGeometry(nextWin, snapEntry.zone, snapEntry);
                 const tol = (snapEntry.zone === "left" || snapEntry.zone === "right") ? 12 : 24;
                 const posS = layout && Array.isArray(layout.tile_pos_in_workspace_view) ? layout.tile_pos_in_workspace_view : null;
                 const szS = layout && Array.isArray(layout.tile_size) ? layout.tile_size : null;
-                const movedSnap = posS && (Math.abs(Number(posS[0]) - expected.x) > tol || Math.abs((Number(posS[1]) - root.topBarClearance) - expected.y) > tol);
+                const movedSnap = posS && (Math.abs((Number(posS[0]) - saSnap.insetLeft) - expected.x) > tol || Math.abs((Number(posS[1]) - saSnap.insetTop) - expected.y) > tol);
                 const resizedSnap = szS && (Math.abs(Number(szS[0]) - expected.width) > tol || Math.abs(Number(szS[1]) - expected.height) > tol);
                 if (movedSnap || resizedSnap) {
                     const nextSnapMove = Object.assign({}, root._snappedFloatState);
