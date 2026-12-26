@@ -121,11 +121,11 @@ PluginComponent {
     readonly property int pillIconPx: root.iconSize > 0 ? root.iconSize : Theme.iconSizeSmall
     readonly property int actionIconPx: Math.max(12, root.pillIconPx - 3)
     readonly property int actionBtnSize: root.actionIconPx + Theme.spacingXS * 2
-    // Borderless native DankBar segmented switch metrics (zero double-borders inside BarPill)
-    readonly property int segInnerH: 20
-    readonly property int segInnerW: 26
-    readonly property int segGap: 2
-    readonly property int segIconPx: 15
+    // Borderless native DankBar segmented switch metrics (derived from Theme tokens)
+    readonly property int segInnerH: Math.round(Theme.iconSizeSmall + Theme.spacingXS)
+    readonly property int segInnerW: Math.round(Theme.iconSizeSmall + Theme.spacingS + Theme.spacingXXS)
+    readonly property int segGap: Math.round(Theme.spacingXXS)
+    readonly property int segIconPx: Math.max(12, Math.round(Theme.iconSizeSmall - 1))
 
     // Collapsed app groups for compact inline "panel" minimized tray
     readonly property var panelMinimizedGroups: {
@@ -155,7 +155,7 @@ PluginComponent {
 
     // Control Center integration
     ccWidgetIcon: root.modeIcon
-    ccWidgetPrimaryText: "Niri Flow"
+    ccWidgetPrimaryText: "Niri Suite"
     ccWidgetSecondaryText: root.isFloatingMode ? "Floating" : "Scrolling"
     ccWidgetIsActive: root.isFloatingMode
     onCcWidgetToggled: root.toggleCurrentMode()
@@ -444,93 +444,60 @@ PluginComponent {
                     spacing: Theme.spacingXXS
                     anchors.verticalCenter: parent.verticalCenter
 
-                    Rectangle {
+                    DActionButton {
                         id: minBtn
-                        width: root.actionBtnSize
-                        height: root.actionBtnSize
-                        radius: Theme.cornerRadiusSmall
-                        color: minMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                        buttonSize: root.actionBtnSize
+                        iconName: "minimize"
+                        iconSize: root.actionIconPx
+                        iconColor: root.effectiveIconColor
+                        backgroundColor: "transparent"
+                        stateColor: Theme.surfaceText
+                        circular: false
                         anchors.verticalCenter: parent.verticalCenter
-
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: "minimize"
-                            size: root.actionIconPx
-                            color: root.effectiveIconColor
-                        }
-
-                        MouseArea {
-                            id: minMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: root.showTooltipFor(minBtn, root.actionTooltip("Minimize"))
-                            onExited: root.hideTooltip()
-                            onClicked: {
-                                root.hideTooltip();
-                                if (root.daemon)
-                                    root.daemon.minimizeTargetWindow();
-                            }
+                        onEntered: root.showTooltipFor(minBtn, root.actionTooltip("Minimize"))
+                        onExited: root.hideTooltip()
+                        onClicked: {
+                            root.hideTooltip();
+                            if (root.daemon)
+                                root.daemon.minimizeTargetWindow();
                         }
                     }
 
-                    Rectangle {
+                    DActionButton {
                         id: maxBtn
-                        width: root.actionBtnSize
-                        height: root.actionBtnSize
-                        radius: Theme.cornerRadiusSmall
-                        color: maxMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                        buttonSize: root.actionBtnSize
+                        iconName: root.targetWindow?.isMaximized ? "close_fullscreen" : "open_in_full"
+                        iconSize: root.actionIconPx
+                        iconColor: root.effectiveIconColor
+                        backgroundColor: "transparent"
+                        stateColor: Theme.surfaceText
+                        circular: false
                         anchors.verticalCenter: parent.verticalCenter
-
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: root.targetWindow?.isMaximized ? "close_fullscreen" : "open_in_full"
-                            size: root.actionIconPx
-                            color: root.effectiveIconColor
-                        }
-
-                        MouseArea {
-                            id: maxMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: root.showTooltipFor(maxBtn, root.actionTooltip(root.targetWindow?.isMaximized ? "Restore" : "Maximize"))
-                            onExited: root.hideTooltip()
-                            onClicked: {
-                                root.hideTooltip();
-                                if (root.daemon)
-                                    root.daemon.maximizeTargetWindow();
-                            }
+                        onEntered: root.showTooltipFor(maxBtn, root.actionTooltip(root.targetWindow?.isMaximized ? "Restore" : "Maximize"))
+                        onExited: root.hideTooltip()
+                        onClicked: {
+                            root.hideTooltip();
+                            if (root.daemon)
+                                root.daemon.maximizeTargetWindow();
                         }
                     }
 
-                    Rectangle {
+                    DActionButton {
                         id: closeBtn
-                        width: root.actionBtnSize
-                        height: root.actionBtnSize
-                        radius: Theme.cornerRadiusSmall
-                        color: closeMouse.containsMouse ? Theme.errorHover : "transparent"
+                        buttonSize: root.actionBtnSize
+                        iconName: "close"
+                        iconSize: root.actionIconPx
+                        iconColor: root.effectiveIconColor
+                        backgroundColor: "transparent"
+                        stateColor: Theme.error
+                        circular: false
                         anchors.verticalCenter: parent.verticalCenter
-
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: "close"
-                            size: root.actionIconPx
-                            color: closeMouse.containsMouse ? Theme.error : root.effectiveIconColor
-                        }
-
-                        MouseArea {
-                            id: closeMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: root.showTooltipFor(closeBtn, root.actionTooltip("Close"))
-                            onExited: root.hideTooltip()
-                            onClicked: {
-                                root.hideTooltip();
-                                if (root.daemon)
-                                    root.daemon.closeTargetWindow();
-                            }
+                        onEntered: root.showTooltipFor(closeBtn, root.actionTooltip("Close"))
+                        onExited: root.hideTooltip()
+                        onClicked: {
+                            root.hideTooltip();
+                            if (root.daemon)
+                                root.daemon.closeTargetWindow();
                         }
                     }
                 }
@@ -820,7 +787,7 @@ PluginComponent {
 
         PopoutComponent {
             id: popoutRoot
-            headerText: "Niri Flow Switcher"
+            headerText: "Niri Suite"
             detailsText: (root.modeScope === "global" ? "Global mode: " : "Workspace mode: ")
                 + (root.isFloatingMode ? "Floating" : "Scrolling")
 
@@ -941,30 +908,19 @@ PluginComponent {
                                         }
                                     }
 
-                                    Rectangle {
+                                    DActionButton {
                                         id: closeRowBtn
-                                        width: 28
-                                        height: 28
-                                        radius: Theme.cornerRadiusSmall
-                                        color: closeRowMouse.containsMouse ? Theme.errorHover : "transparent"
+                                        buttonSize: Math.round(Theme.iconSizeMedium + Theme.spacingS)
+                                        iconName: "close"
+                                        iconSize: Theme.iconSizeSmall
+                                        iconColor: Theme.surfaceVariantText
+                                        backgroundColor: "transparent"
+                                        stateColor: Theme.error
+                                        circular: false
                                         anchors.verticalCenter: parent.verticalCenter
-
-                                        DIcon {
-                                            anchors.centerIn: parent
-                                            name: "close"
-                                            size: Theme.iconSizeSmall
-                                            color: closeRowMouse.containsMouse ? Theme.error : Theme.surfaceVariantText
-                                        }
-
-                                        MouseArea {
-                                            id: closeRowMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (root.daemon)
-                                                    root.daemon.closeWindow(minRow.modelData.id);
-                                            }
+                                        onClicked: {
+                                            if (root.daemon)
+                                                root.daemon.closeWindow(minRow.modelData.id);
                                         }
                                     }
                                 }

@@ -26,7 +26,7 @@ PluginComponent {
     property string excludedApps: ""
     property bool showWindowControls: true
     property bool showDockFallbackBadge: false
-    property bool csdSyncEnabled: true
+    property bool csdSyncEnabled: false
     property string windowStylePreset: "cosmic"
     property bool floatingPillEnabled: true
     property string floatingPillStyle: "sticky-tab"
@@ -38,7 +38,6 @@ PluginComponent {
     property int zenWhisperDelayMs: 2500
     property bool preventPanelCollision: true
     property bool squareMaximizedCorners: true
-    property bool floatingShadowsEnabled: false
     property bool floatingDepthShadows: true
     property string openShaderPreset: "prism"
     property string closeShaderPreset: "ember"
@@ -53,10 +52,16 @@ PluginComponent {
 
     // Dynamic Niri visual rule file (~/.config/niri/dms/niri-suite.kdl)
     property string _lastFloatStyleContent: "__unset__"
+    property string _lastFloatStyleSignature: ""
     property string _lastSyncedSpawnMode: ""
+    property string _validatedExcludedApps: ""
+    property string _pendingStyleContent: ""
+    property string _pendingStyleSig: ""
     property bool _floatStyleIncludeChecked: false
     property bool _suppressingNiriToast: false
     property bool focusFollowsMouseDetected: false
+    readonly property string _floatStylePath: Quickshell.env("HOME") + "/.config/niri/dms/niri-suite.kdl"
+    readonly property string _validateStylePath: "/tmp/niri-suite-validate.kdl"
 
     // Auto-detected Niri KDL border / focus-ring / corner metrics (defaults match stock Niri)
     property bool _kdlFocusRingEnabled: true
@@ -88,9 +93,14 @@ PluginComponent {
     })
 
     // GTK/CSD button-layout sync state
-    property var _originalButtonLayout: null
+    property bool _hasSavedButtonLayout: false
+    property string _originalButtonLayout: ""
     property var _lastAppliedButtonLayout: null
     property bool _csdInitialReadDone: false
+
+    // NiriService diff-sync snapshots (avoids spawning duplicate event-stream / outputs processes)
+    property var _prevNiriWindowsMap: ({})
+    property bool _niriSyncedOnce: false
 
     // Live Niri state
     property var workspaces: ({})
@@ -228,12 +238,13 @@ PluginComponent {
         loadPersistedState();
         publishAllState();
         _ensureFloatStyleInclude();
+        if (root.csdSyncEnabled && !root._csdInitialReadDone) {
+            csdReadProcess.running = true;
+        }
+        _bootstrapFromNiriService();
         _syncFloatStyleFile();
         _checkFocusFollowsMouse();
         _checkNiriMetrics();
-        csdReadProcess.running = true;
-        outputsProcess.running = true;
-        eventStreamProcess.running = true;
     }
 
     onPluginServiceChanged: {
@@ -248,7 +259,6 @@ PluginComponent {
 
     Component.onDestruction: {
         _destroying = true;
-        reconnectTimer.stop();
         settledFocusTimer.stop();
         autoFloatSettleTimer.stop();
         bounceGuardTimer.stop();
@@ -272,23 +282,22 @@ PluginComponent {
         }
         _commandQueue = [];
         _pendingAutoFloat = ({});
-        if (root.csdSyncEnabled && root._originalButtonLayout !== null && root._lastAppliedButtonLayout !== root._originalButtonLayout) {
+        if (root.csdSyncEnabled && root._hasSavedButtonLayout && root._lastAppliedButtonLayout !== root._originalButtonLayout) {
             Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", root._originalButtonLayout]);
         }
-        // Clean up any active square-corner, spawn-float, and shader preset rules on plugin unload
-        const cleanupContent = _buildFloatStyleContent(false, root.floatingDepthShadows, "off", "off", "off", false, ({}));
-        Quickshell.execDetached(["python3", "-c", root._writeStyleScript, cleanupContent]);
-        Quickshell.execDetached(["niri", "msg", "action", "load-config-file"]);
-        if (eventStreamProcess.running)
-            eventStreamProcess.running = false;
-        if (outputsProcess.running)
-            outputsProcess.running = false;
+        // Write a completely rule-free comment-only file on unload so disabling leaves Niri untouched
+        styleFileView.setText("// Managed by niriSuite — unloaded.\n");
+        if (typeof NiriService !== "undefined" && typeof NiriService.send === "function") {
+            NiriService.send({ Action: { LoadConfigFile: {} } });
+        }
         if (csdReadProcess.running)
             csdReadProcess.running = false;
         if (ffmCheckProcess.running)
             ffmCheckProcess.running = false;
         if (metricsCheckProcess.running)
             metricsCheckProcess.running = false;
+        if (styleValidateProcess.running)
+            styleValidateProcess.running = false;
         if (actionProcess.running)
             actionProcess.running = false;
     }
@@ -322,7 +331,7 @@ PluginComponent {
         const prevCsdEnabled = root.csdSyncEnabled;
         root.showWindowControls = data.showWindowControls !== undefined ? Boolean(data.showWindowControls) : true;
         root.showDockFallbackBadge = data.showDockFallbackBadge !== undefined ? Boolean(data.showDockFallbackBadge) : false;
-        root.csdSyncEnabled = data.csdSyncEnabled !== undefined ? Boolean(data.csdSyncEnabled) : true;
+        root.csdSyncEnabled = data.csdSyncEnabled !== undefined ? Boolean(data.csdSyncEnabled) : false;
         root.windowStylePreset = data.windowStylePreset === "macos" ? "macos" : "cosmic";
         root.floatingPillEnabled = data.floatingPillEnabled !== undefined ? Boolean(data.floatingPillEnabled) : true;
         root.floatingPillStyle = data.floatingPillStyle === "floating-pill"
@@ -340,7 +349,6 @@ PluginComponent {
         root.zenWhisperDelayMs = _clampInt(data.zenWhisperDelayMs, 500, 15000, 2500);
         root.preventPanelCollision = data.preventPanelCollision !== undefined ? Boolean(data.preventPanelCollision) : true;
         root.squareMaximizedCorners = data.squareMaximizedCorners !== undefined ? Boolean(data.squareMaximizedCorners) : true;
-        root.floatingShadowsEnabled = data.floatingShadowsEnabled !== undefined ? Boolean(data.floatingShadowsEnabled) : false;
         root.floatingDepthShadows = data.floatingDepthShadows !== undefined ? Boolean(data.floatingDepthShadows) : true;
         const validEventShader = v => (
             v === "prism" || v === "ember" || v === "crt" ||
@@ -394,7 +402,9 @@ PluginComponent {
         _publish("currentMode", getWorkspaceMode(root.activeWorkspaceId));
         _publishSnapZoneRects();
 
-        if (root._csdInitialReadDone) {
+        if (root.csdSyncEnabled && !root._csdInitialReadDone && !csdReadProcess.running) {
+            csdReadProcess.running = true;
+        } else if (root._csdInitialReadDone) {
             if (!root.csdSyncEnabled && prevCsdEnabled) {
                 _restoreOriginalButtonLayout();
             } else if (root.csdSyncEnabled) {
@@ -427,9 +437,14 @@ PluginComponent {
             _rebuildMinimizedList();
         }
 
+        const hasSaved = root.pluginService.loadPluginState(root.pluginId, "hasSavedButtonLayout", false);
         const savedLayout = root.pluginService.loadPluginState(root.pluginId, "originalButtonLayout", null);
-        if (typeof savedLayout === "string") {
+        if (hasSaved === true && typeof savedLayout === "string") {
             root._originalButtonLayout = savedLayout;
+            root._hasSavedButtonLayout = true;
+        } else if (typeof savedLayout === "string" && savedLayout !== "") {
+            root._originalButtonLayout = savedLayout;
+            root._hasSavedButtonLayout = true;
         }
     }
 
@@ -1164,7 +1179,7 @@ PluginComponent {
     }
 
     function _restoreOriginalButtonLayout() {
-        if (!root._csdInitialReadDone || root._originalButtonLayout === null)
+        if (!root._csdInitialReadDone || !root._hasSavedButtonLayout)
             return;
         _applyButtonLayout(root._originalButtonLayout);
     }
@@ -1310,21 +1325,6 @@ PluginComponent {
         "    shutil.copy2(cfg, bak)",
         "os.replace(tmp, cfg)",
         "print('included')"
-    ].join("\n")
-
-    readonly property string _writeStyleScript: [
-        "import os, sys",
-        "content = sys.argv[1]",
-        "dms_dir = os.path.expanduser('~/.config/niri/dms')",
-        "frag = os.path.join(dms_dir, 'niri-suite.kdl')",
-        "os.makedirs(dms_dir, exist_ok=True)",
-        "if os.path.exists(frag):",
-        "    with open(frag, 'r', encoding='utf-8') as f:",
-        "        if f.read() == content:",
-        "            sys.exit(0)",
-        "tmp = frag + '.tmp'",
-        "with open(tmp, 'w', encoding='utf-8') as f: f.write(content)",
-        "os.replace(tmp, frag)"
     ].join("\n")
 
     function _colorToKdlHex(col) {
@@ -2296,7 +2296,7 @@ PluginComponent {
         for (let i = 0; i < root._excludedRegexes.length; i++) {
             const re = root._excludedRegexes[i];
             if (re && re.source)
-                lines.push("    exclude app-id=" + _kdlRawString(re.source));
+                lines.push("    exclude app-id=" + _kdlRawString("(?i)" + re.source));
         }
         lines.push(
             "    open-floating true",
@@ -2546,6 +2546,43 @@ PluginComponent {
         niriToastRestoreTimer.restart();
     }
 
+    function _buildFloatStyleSignature(squareActive, shadowsActive, openPreset, closePreset, resizePreset, spawnFloatActive, veiledMap, squareAppId) {
+        const hasShader = (!root.animationsDisabled) && (
+            (openPreset && openPreset !== "off") ||
+            (closePreset && closePreset !== "off") ||
+            (resizePreset && resizePreset !== "off")
+        );
+        const themeKey = hasShader ? (String(Theme.primary) + "|" + String(Theme.onPrimary)) : "";
+        const shadowKey = shadowsActive ? String(Theme.contrastDark) : "";
+        const vKeys = Object.keys(veiledMap || ({})).sort();
+        let vKey = "";
+        for (let i = 0; i < vKeys.length; i++) {
+            const ve = veiledMap[vKeys[i]];
+            if (ve && ve.appId)
+                vKey += vKeys[i] + ":" + ve.appId + ":" + (ve.matchByAppIdOnly ? "1" : ve.title) + ";";
+        }
+        return [
+            spawnFloatActive ? "1" : "0",
+            squareActive ? ("1:" + squareAppId) : "0",
+            shadowsActive ? "1" : "0",
+            openPreset, closePreset, resizePreset,
+            root.animationsDisabled ? "1" : "0",
+            root.defaultFloatWidth, root.defaultFloatHeight,
+            root.excludedApps,
+            themeKey, shadowKey, vKey
+        ].join("|");
+    }
+
+    function _commitFloatStyleContent(content, sig) {
+        root._lastFloatStyleSignature = sig;
+        root._lastFloatStyleContent = content;
+        _beginSuppressNiriConfigToast();
+        styleFileView.setText(content);
+        if (typeof NiriService !== "undefined" && typeof NiriService.send === "function") {
+            NiriService.send({ Action: { LoadConfigFile: {} } });
+        }
+    }
+
     function _syncFloatStyleFile() {
         if (root._destroying)
             return;
@@ -2560,15 +2597,29 @@ PluginComponent {
         const squareAppId = squareActive && win.app_id ? String(win.app_id) : "";
         const activeMode = getWorkspaceMode(root.activeWorkspaceId);
         const spawnFloatActive = activeMode === "float";
-        const content = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId);
+        const sig = _buildFloatStyleSignature(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId);
         root._lastSyncedSpawnMode = activeMode;
-        if (content === root._lastFloatStyleContent)
+        if (sig === root._lastFloatStyleSignature)
             return;
-        root._lastFloatStyleContent = content;
-        // Suppress DMS's own NiriService "niri: config reloaded" toast for our dynamic rule updates
-        _beginSuppressNiriConfigToast();
-        enqueueCommand(["python3", "-c", root._writeStyleScript, content]);
-        enqueueAction(["load-config-file"]);
+
+        const content = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId);
+        if (content === root._lastFloatStyleContent) {
+            root._lastFloatStyleSignature = sig;
+            return;
+        }
+
+        // Validate staged KDL whenever excludedApps is non-empty and changed (prevents bad Rust regex breaking Niri!)
+        if (spawnFloatActive && root.excludedApps.trim() !== "" && root._validatedExcludedApps !== root.excludedApps) {
+            root._pendingStyleContent = content;
+            root._pendingStyleSig = sig;
+            validateFileView.setText(content);
+            if (styleValidateProcess.running)
+                styleValidateProcess.running = false;
+            styleValidateProcess.running = true;
+            return;
+        }
+
+        _commitFloatStyleContent(content, sig);
     }
 
     function _getNonAutoHideDockClearance(outName, outW, outH) {
@@ -4517,9 +4568,105 @@ PluginComponent {
         _drainCommandQueue();
     }
 
-    function enqueueAction(args) {
+    function _niriRefFromStr(ref) {
+        const s = String(ref || "");
+        if (/^\d+$/.test(s))
+            return { Index: Number(s) };
+        return { Name: s };
+    }
+
+    function _niriActionToRequest(args) {
         if (!Array.isArray(args) || args.length === 0)
+            return null;
+        const act = String(args[0]);
+        const getFlag = flag => {
+            for (let i = 1; i < args.length - 1; i++) {
+                if (args[i] === flag)
+                    return String(args[i + 1]);
+            }
+            return null;
+        };
+        if (act === "load-config-file")
+            return { Action: { LoadConfigFile: {} } };
+        if (act === "close-window") {
+            const id = getFlag("--id");
+            return id !== null ? { Action: { CloseWindow: { id: Number(id) } } } : null;
+        }
+        if (act === "focus-window") {
+            const id = getFlag("--id");
+            return id !== null ? { Action: { FocusWindow: { id: Number(id) } } } : null;
+        }
+        if (act === "maximize-window-to-edges") {
+            const id = getFlag("--id");
+            return id !== null ? { Action: { MaximizeWindowToEdges: { id: Number(id) } } } : null;
+        }
+        if (act === "move-window-to-floating") {
+            const id = getFlag("--id");
+            return id !== null ? { Action: { MoveWindowToFloating: { id: Number(id) } } } : null;
+        }
+        if (act === "move-window-to-tiling") {
+            const id = getFlag("--id");
+            return id !== null ? { Action: { MoveWindowToTiling: { id: Number(id) } } } : null;
+        }
+        if (act === "focus-workspace") {
+            return { Action: { FocusWorkspace: { reference: _niriRefFromStr(args[1]) } } };
+        }
+        if (act === "move-window-to-workspace") {
+            const wid = getFlag("--window-id");
+            const ref = args[args.length - 1];
+            const focusFlag = getFlag("--focus");
+            return wid !== null ? {
+                Action: {
+                    MoveWindowToWorkspace: {
+                        window_id: Number(wid),
+                        reference: _niriRefFromStr(ref),
+                        focus: focusFlag === "true"
+                    }
+                }
+            } : null;
+        }
+        if (act === "move-floating-window") {
+            const id = getFlag("--id");
+            let xVal = null, yVal = null;
+            for (let i = 1; i < args.length; i++) {
+                const a = String(args[i]);
+                if (a.startsWith("--x=")) xVal = Number(a.slice(4));
+                else if (a.startsWith("--y=")) yVal = Number(a.slice(4));
+            }
+            if (id === null || xVal === null || yVal === null)
+                return null;
+            return { Action: { MoveFloatingWindow: { id: Number(id), x: { SetFixed: xVal }, y: { SetFixed: yVal } } } };
+        }
+        if (act === "set-window-width" || act === "set-window-height") {
+            const id = getFlag("--id");
+            const raw = String(args[args.length - 1]);
+            const change = raw.endsWith("%")
+                ? { SetProportion: parseFloat(raw) }
+                : { SetFixed: parseInt(raw, 10) };
+            const key = act === "set-window-width" ? "SetWindowWidth" : "SetWindowHeight";
+            const obj = {};
+            obj[key] = { id: id !== null ? Number(id) : null, change: change };
+            return { Action: obj };
+        }
+        if (act === "set-workspace-name") {
+            const wsIdx = getFlag("--workspace");
+            const name = String(args[args.length - 1]);
+            return wsIdx !== null ? { Action: { SetWorkspaceName: { name: name, workspace: { Index: Number(wsIdx) } } } } : null;
+        }
+        if (act === "unset-workspace-name") {
+            return { Action: { UnsetWorkspaceName: { reference: { Name: String(args[1]) } } } };
+        }
+        return null;
+    }
+
+    function enqueueAction(args) {
+        if (root._destroying || !Array.isArray(args) || args.length === 0)
             return;
+        const req = _niriActionToRequest(args);
+        if (req && typeof NiriService !== "undefined" && typeof NiriService.send === "function") {
+            if (NiriService.send(req))
+                return;
+        }
         enqueueCommand(["niri", "msg", "action"].concat(args));
     }
 
@@ -5859,19 +6006,9 @@ PluginComponent {
         _publishSnapZoneRects();
     }
 
-    function _scheduleReconnect() {
-        if (root._destroying)
-            return;
-        root.streamConnected = false;
-        _publish("streamConnected", false);
-        reconnectTimer.interval = root._reconnectDelayMs;
-        reconnectTimer.restart();
-        root._reconnectDelayMs = Math.min(root._maxReconnectDelayMs, root._reconnectDelayMs * 2);
-    }
-
     Loader {
         id: floatingOverlayLoader
-        active: root.floatingPillEnabled
+        active: true
         readonly property string _cacheTag: String(Date.now())
         source: Qt.resolvedUrl("./SuiteOverlay.qml") + "?v=" + _cacheTag
         onLoaded: {
@@ -6047,53 +6184,200 @@ PluginComponent {
         }
     }
 
-    Timer {
-        id: reconnectTimer
-        repeat: false
-        running: false
-        onTriggered: {
+    function _bootstrapFromNiriService() {
+        if (typeof NiriService === "undefined")
+            return;
+        root.streamConnected = true;
+        _publish("streamConnected", true);
+        if (NiriService.outputs && typeof NiriService.outputs === "object") {
+            _handleOutputsChanged({ outputs: NiriService.outputs });
+        }
+        _syncFromNiriWorkspaces();
+        _syncFromNiriWindows();
+    }
+
+    function _syncFromNiriWorkspaces() {
+        if (typeof NiriService === "undefined" || !Array.isArray(NiriService.allWorkspaces))
+            return;
+        if (!root.streamConnected) {
+            root.streamConnected = true;
+            _publish("streamConnected", true);
+        }
+        const list = NiriService.allWorkspaces;
+        _handleWorkspacesChanged({ workspaces: list });
+        for (let i = 0; i < list.length; i++) {
+            const ws = list[i];
+            if (ws && ws.is_focused && Number(ws.id) !== root.activeWorkspaceId && !_isStashWorkspaceId(ws.id)) {
+                _handleWorkspaceActivated({ id: ws.id, focused: true });
+                break;
+            }
+        }
+    }
+
+    function _syncFromNiriWindows() {
+        if (typeof NiriService === "undefined" || !Array.isArray(NiriService.windows))
+            return;
+        const list = NiriService.windows;
+        if (!root._niriSyncedOnce) {
+            root._niriSyncedOnce = true;
+            const initMap = {};
+            for (let i = 0; i < list.length; i++) {
+                initMap[String(list[i].id)] = list[i];
+            }
+            root._prevNiriWindowsMap = initMap;
+            _handleWindowsChanged({ windows: list });
+            return;
+        }
+
+        const prevMap = root._prevNiriWindowsMap || ({});
+        const nextMap = {};
+        const layoutChanges = [];
+        let focusedId = null;
+
+        for (let i = 0; i < list.length; i++) {
+            const w = list[i];
+            const wk = String(w.id);
+            nextMap[wk] = w;
+            const prev = prevMap[wk];
+            if (w.is_focused)
+                focusedId = w.id;
+            if (!prev) {
+                _handleWindowOpenedOrChanged({ window: w });
+            } else if (
+                prev.workspace_id !== w.workspace_id ||
+                prev.is_floating !== w.is_floating ||
+                prev.is_focused !== w.is_focused ||
+                prev.title !== w.title ||
+                prev.app_id !== w.app_id ||
+                prev.is_urgent !== w.is_urgent
+            ) {
+                _handleWindowOpenedOrChanged({ window: w });
+            } else {
+                const pL = JSON.stringify(prev.layout || null);
+                const nL = JSON.stringify(w.layout || null);
+                if (pL !== nL)
+                    layoutChanges.push([w.id, w.layout]);
+            }
+        }
+
+        const prevKeys = Object.keys(prevMap);
+        for (let i = 0; i < prevKeys.length; i++) {
+            if (!(prevKeys[i] in nextMap)) {
+                _handleWindowClosed({ id: Number(prevKeys[i]) });
+            }
+        }
+
+        root._prevNiriWindowsMap = nextMap;
+
+        if (layoutChanges.length > 0)
+            _handleWindowLayoutsChanged({ changes: layoutChanges });
+
+        if (focusedId !== null && Number(focusedId) !== root.focusedWindowId)
+            _handleWindowFocusChanged({ id: focusedId });
+        else if (focusedId === null && root.focusedWindowId >= 0)
+            _handleWindowFocusChanged({ id: null });
+    }
+
+    Connections {
+        target: typeof NiriService !== "undefined" ? NiriService : null
+
+        function onWindowsChanged() {
+            if (!root._destroying)
+                root._syncFromNiriWindows();
+        }
+
+        function onAllWorkspacesChanged() {
+            if (!root._destroying)
+                root._syncFromNiriWorkspaces();
+        }
+
+        function onOutputsChanged() {
+            if (!root._destroying && NiriService.outputs)
+                root._handleOutputsChanged({ outputs: NiriService.outputs });
+        }
+
+        function onInOverviewChanged() {
             if (root._destroying)
                 return;
-            if (!outputsProcess.running)
-                outputsProcess.running = true;
-            if (!eventStreamProcess.running)
-                eventStreamProcess.running = true;
-        }
-    }
-
-    Process {
-        id: eventStreamProcess
-        command: ["niri", "msg", "--json", "event-stream"]
-        running: false
-
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: line => root._handleEventLine(line)
-        }
-
-        onExited: () => {
-            root._scheduleReconnect();
-        }
-    }
-
-    Process {
-        id: outputsProcess
-        command: ["niri", "msg", "--json", "outputs"]
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const raw = text.trim();
-                if (!raw)
-                    return;
-                try {
-                    const parsed = JSON.parse(raw);
-                    if (parsed && typeof parsed === "object") {
-                        root.outputs = parsed;
-                        root._refreshActiveWindow();
+            const wasOpen = root.overviewOpen;
+            root.overviewOpen = Boolean(NiriService.inOverview);
+            if (wasOpen && !root.overviewOpen) {
+                let unstashed = false;
+                if (root.focusedWindowId >= 0)
+                    unstashed = root._checkAutoUnstash(root.focusedWindowId);
+                if (!unstashed) {
+                    for (let i = 0; i < root.windows.length; i++) {
+                        const w = root.windows[i];
+                        if (w && w.is_focused && root._isStashWorkspaceId(w.workspace_id)) {
+                            unstashed = root._checkAutoUnstash(w.id);
+                            if (unstashed)
+                                break;
+                        }
                     }
-                } catch (e) {
                 }
+                if (!unstashed) {
+                    const wsKeys = Object.keys(root.workspaces);
+                    for (let i = 0; i < wsKeys.length; i++) {
+                        const ws = root.workspaces[wsKeys[i]];
+                        if (ws && root._isStashName(ws.name) && (ws.is_focused || ws.is_active)) {
+                            const cand = root._findStashCandidateWindow(ws);
+                            if (cand)
+                                root._checkAutoUnstash(cand.id);
+                        }
+                    }
+                }
+            }
+        }
+
+        function onConfigReloaded() {
+            if (!root._destroying && !root._suppressingNiriToast) {
+                root._checkFocusFollowsMouse();
+                root._checkNiriMetrics();
+            }
+        }
+    }
+
+    FileView {
+        id: styleFileView
+        path: root._floatStylePath
+        preload: false
+        blockWrites: true
+        atomicWrites: true
+        printErrors: false
+    }
+
+    FileView {
+        id: validateFileView
+        path: root._validateStylePath
+        preload: false
+        blockWrites: true
+        atomicWrites: true
+        printErrors: false
+    }
+
+    Process {
+        id: styleValidateProcess
+        command: ["niri", "validate", "-c", root._validateStylePath]
+        running: false
+
+        stderr: StdioCollector {
+            id: styleValidateErr
+        }
+
+        onExited: exitCode => {
+            if (root._destroying || root._pendingStyleContent === "")
+                return;
+            if (exitCode === 0) {
+                root._validatedExcludedApps = root.excludedApps;
+                const c = root._pendingStyleContent;
+                const s = root._pendingStyleSig;
+                root._pendingStyleContent = "";
+                root._pendingStyleSig = "";
+                root._commitFloatStyleContent(c, s);
+            } else {
+                console.warn("niriSuite: rejected invalid excludedApps KDL regex:", styleValidateErr.text.trim());
+                root._pendingStyleContent = "";
+                root._pendingStyleSig = "";
             }
         }
     }
@@ -6349,11 +6633,13 @@ PluginComponent {
                 if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length >= 2)
                     raw = raw.slice(1, -1);
                 root._lastAppliedButtonLayout = raw;
-                if (root._originalButtonLayout === null) {
-                    const fallback = raw === "" ? ":maximize,close" : raw;
-                    root._originalButtonLayout = fallback;
+                if (!root._hasSavedButtonLayout) {
+                    // Save exact original layout verbatim (including empty string "")
+                    root._originalButtonLayout = raw;
+                    root._hasSavedButtonLayout = true;
                     if (root.pluginService && root.pluginId) {
-                        root.pluginService.savePluginState(root.pluginId, "originalButtonLayout", fallback);
+                        root.pluginService.savePluginState(root.pluginId, "hasSavedButtonLayout", true);
+                        root.pluginService.savePluginState(root.pluginId, "originalButtonLayout", raw);
                     }
                 }
                 root._csdInitialReadDone = true;
@@ -6581,7 +6867,6 @@ PluginComponent {
                 stashLastCaptureSucceeded: Boolean(floatingOverlayLoader.item && floatingOverlayLoader.item.lastCaptureSucceeded),
                 stashLastRestoreHadPixels: Boolean(floatingOverlayLoader.item && floatingOverlayLoader.item.lastRestoreHadPixels),
                 squareMaximizedCorners: root.squareMaximizedCorners,
-                floatingShadowsEnabled: root.floatingShadowsEnabled,
                 snapZoneRects: root.snapZoneRects,
                 modeHudEvent: root.modeHudEvent,
                 focusFollowsMouseDetected: root.focusFollowsMouseDetected,

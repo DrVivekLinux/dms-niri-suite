@@ -4,7 +4,7 @@
 
 **Turn Niri into a hybrid scrolling + floating powerhouse inside DMS — complete with Specular Glass window controls, a 64-slice macOS Dock Genie, and 9 live theme-synced GLSL shaders.**
 
-[![Version](https://img.shields.io/badge/version-1.0.4-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.4)
+[![Version](https://img.shields.io/badge/version-1.0.5-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.5)
 [![Niri](https://img.shields.io/badge/Niri-26.04%2B-informational?style=flat-square)](https://github.com/YaLTeR/niri)
 [![DMS](https://img.shields.io/badge/DMS-2.2%2B%20Plugin-success?style=flat-square)](https://github.com/AvengeMedia/DankMaterialShell)
 [![Theme Sync](https://img.shields.io/badge/Colors-Live%20Theme%20Sync-purple?style=flat-square)](#9-live-theme-synced-glsl-shaders)
@@ -14,7 +14,7 @@
 
 https://github.com/user-attachments/assets/ca0b51b8-4736-4bba-9a1e-6ce7265a1789
 
-<img src="./assets/preview.png" alt="Niri Suite v1.0.4 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
+<img src="./assets/preview.png" alt="Niri Suite v1.0.5 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
 
 ---
 
@@ -103,11 +103,14 @@ dms ipc call plugins enable niriSuite
 ```
 
 ### Niri Config Include (Auto-Managed)
-Niri Suite automatically creates and safely appends this line at the bottom of `~/.config/niri/config.kdl` (validated with `niri validate` and backed up once before editing):
+Niri Suite automatically creates and safely appends this line at the bottom of `~/.config/niri/config.kdl` (validated with `niri validate` and backed up once to `config.kdl.niriSuite.bak` before editing). Disabling or unloading Niri Suite clears `~/.config/niri/dms/niri-suite.kdl` back to a comment-only file so no window rules or shader overrides remain active.
 
 ```kdl
 include optional=true "dms/niri-suite.kdl" // niriSuite
 ```
+
+### Optional GTK / CSD Button-Layout Sync (`gsettings`)
+Disabled by default (`csdSyncEnabled: false`). When enabled in Settings, Niri Suite uses `gsettings` (`org.gnome.desktop.wm.preferences button-layout`) to hide duplicate GTK headerbar buttons in Scrolling mode or while the Floating Window Pill is active, and saves/restores your exact original layout (including an empty `""` string) when disabled or unloaded.
 
 > **Tip:** Comment out or disable `focus-follows-mouse` in `~/.config/niri/config.kdl` for the best Float mode experience. Niri Suite detects it automatically and surfaces a helpful notice inside Settings.
 

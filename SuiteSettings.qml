@@ -356,8 +356,8 @@ PluginSettings {
         id: csdSyncSetting
         settingKey: "csdSyncEnabled"
         label: "Sync GTK / CSD Window Buttons"
-        description: "Hide native GTK headerbar buttons in Scrolling mode and whenever the Floating Window Pill is enabled (to avoid duplicate buttons); restores your original layout when disabled"
-        defaultValue: true
+        description: "Optional (off by default). Uses gsettings (org.gnome.desktop.wm.preferences button-layout) to hide native GTK headerbar buttons in Scrolling mode or when the Floating Window Pill is enabled; restores your exact original layout when disabled."
+        defaultValue: false
     }
 
     SelectionSetting {
@@ -502,14 +502,6 @@ PluginSettings {
         label: "Square Corners When Maximized"
         description: "Remove rounded corners, border, and focus ring while a floating-maximized window is focused (auto-manages dms/niri-suite.kdl)"
         defaultValue: true
-    }
-
-    ToggleSetting {
-        settingKey: "floatingShadowsEnabled"
-        label: "Floating Window Elevation Shadows"
-        description: "Legacy shadow flag (superseded by Floating Focus Shadows below)"
-        defaultValue: false
-        visible: false
     }
 
     ToggleSetting {
@@ -749,7 +741,7 @@ PluginSettings {
                 clip: true
                 implicitHeight: keybindsCodeText.implicitHeight + Theme.spacingS * 2
 
-                Flickable {
+                DFlickable {
                     anchors.fill: parent
                     anchors.margins: Theme.spacingS
                     contentWidth: keybindsCodeText.implicitWidth

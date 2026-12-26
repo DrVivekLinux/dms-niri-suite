@@ -135,8 +135,6 @@ PanelWindow {
         genieGrabDelayTimer.stop();
         if (typeof outputCapture !== "undefined")
             outputCapture.captureSource = null;
-        if (typeof stashCapture !== "undefined")
-            stashCapture.captureSource = null;
         overlay._snapshotCache = ({});
         pillTooltip.hide();
         overlay._closeSnapPopover();
@@ -321,52 +319,6 @@ PanelWindow {
         return 200;
     }
 
-    function _resolveCaptureSource(evt) {
-        if (!evt)
-            return null;
-        try {
-            if (typeof WindowCaptureService === "undefined" || !WindowCaptureService.available)
-                return null;
-            const winId = Number(evt.windowId ?? -1);
-            const appId = String(evt.appId || "");
-            const title = String(evt.title || "");
-
-            if (typeof CompositorService !== "undefined" && CompositorService.sortedToplevels) {
-                const sorted = CompositorService.sortedToplevels;
-                for (let i = 0; i < sorted.length; i++) {
-                    const st = sorted[i];
-                    if (st && winId >= 0 && Number(st.niriWindowId) === winId) {
-                        const s = WindowCaptureService.captureSource(st);
-                        if (s)
-                            return s;
-                    }
-                }
-            }
-
-            if (typeof ToplevelManager !== "undefined" && ToplevelManager.toplevels && ToplevelManager.toplevels.values) {
-                const vals = ToplevelManager.toplevels.values;
-                let fallback = null;
-                for (let i = 0; i < vals.length; i++) {
-                    const tl = vals[i];
-                    if (!tl || tl.appId !== appId)
-                        continue;
-                    if (title && tl.title === title && tl.activated) {
-                        const s = WindowCaptureService.captureSource({ niriWindowId: winId >= 0 ? winId : undefined, appId: appId, title: title, sourceToplevel: tl });
-                        if (s)
-                            return s;
-                    }
-                    if (!fallback && (!title || tl.title === title))
-                        fallback = tl;
-                }
-                if (fallback)
-                    return WindowCaptureService.captureSource({ niriWindowId: winId >= 0 ? winId : undefined, appId: appId, title: title, sourceToplevel: fallback });
-            }
-        } catch (err) {
-            return null;
-        }
-        return null;
-    }
-
     function _finishStashFx() {
         const wasRestore = overlay._stashFxDirection === "restore" || overlay._stashFxDirection === "dock-rise";
         stashFxFrameAnim.running = false;
@@ -384,7 +336,6 @@ PanelWindow {
         overlay._stashFxProgress = 0;
         overlay._stashFxElapsed = 0;
         outputCapture.captureSource = null;
-        stashCapture.captureSource = null;
         if (clearId !== "")
             overlay._dropSnapshotCache(clearId);
 
@@ -430,7 +381,6 @@ PanelWindow {
         stashFxCaptureTimer.stop();
         genieGrabDelayTimer.stop();
         outputCapture.captureSource = null;
-        stashCapture.captureSource = null;
         if (overlay._stashRestoreClearWinId !== "") {
             overlay._dropSnapshotCache(overlay._stashRestoreClearWinId);
             overlay._stashRestoreClearWinId = "";
@@ -1137,10 +1087,13 @@ PanelWindow {
     readonly property real tileY: geomVisible ? (Number(geom.tileY ?? geom.y) || 0) : 0
     readonly property real outerTop: (borderMode === "focus-ring") ? (winY - rw) : (borderMode === "border" ? tileY : winY)
 
-    readonly property int pillH: isFloatingPill ? 28 : 26
-    readonly property int tabRadius: 10
-    readonly property int shadowPad: isFloatingPill && Theme.elevationEnabled ? 12 : 0
-    readonly property int attachNudge: Math.max(-4, Math.min(4, yOffset))
+    readonly property bool floatingPillEnabled: daemon ? Boolean(daemon.floatingPillEnabled) : true
+    readonly property int pillH: isFloatingPill
+        ? Math.round(Theme.iconSizeMedium + Theme.spacingS)
+        : Math.round(Theme.iconSizeSmall + Theme.spacingS + Theme.spacingXXS)
+    readonly property int tabRadius: Math.max(Theme.cornerRadiusSmall, Math.round(Theme.cornerRadius))
+    readonly property int shadowPad: isFloatingPill && Theme.elevationEnabled ? Math.round(Theme.spacingM) : 0
+    readonly property int attachNudge: Math.max(-Math.round(Theme.spacingXS), Math.min(Math.round(Theme.spacingXS), yOffset))
 
     readonly property real rawY: {
         if (!geomVisible)
@@ -1290,7 +1243,7 @@ PanelWindow {
         id: snapPreviewWindow
         screen: overlay.targetScreen
         color: "transparent"
-        visible: (overlay.previewVisible || previewBox.opacity > 0.01) && overlay.targetScreen !== null
+        visible: overlay.floatingPillEnabled && (overlay.previewVisible || previewBox.opacity > 0.01) && overlay.targetScreen !== null
 
         WlrLayershell.namespace: "dms:niri-suite-snap-preview"
         WlrLayershell.layer: WlrLayer.Top
@@ -2052,16 +2005,6 @@ PanelWindow {
                 sourceRect: Qt.rect(stashFxWindow.cropX, stashFxWindow.cropY, stashFxWindow.cropW, stashFxWindow.cropH)
             }
 
-            // Frozen 1-frame live window snapshot via DMS WindowCaptureService (kept as optional fast path)
-            ScreencopyView {
-                id: stashCapture
-                anchors.fill: parent
-                visible: false
-                captureSource: null
-                live: false
-                paintCursor: false
-            }
-
             // Group-glow luminous border & seam halo (ember)
             Rectangle {
                 anchors.fill: parent
@@ -2437,7 +2380,7 @@ PanelWindow {
         id: snapPopoverWindow
         screen: overlay.targetScreen
         color: "transparent"
-        visible: overlay.snapPopoverOpen && overlay.liveGeomVisible && !overlay._exiting && overlay.targetScreen !== null
+        visible: overlay.floatingPillEnabled && overlay.snapPopoverOpen && overlay.liveGeomVisible && !overlay._exiting && overlay.targetScreen !== null
 
         WlrLayershell.namespace: "dms:niri-suite-snap"
         WlrLayershell.layer: WlrLayer.Overlay
@@ -2614,7 +2557,7 @@ PanelWindow {
 
     screen: targetScreen
     color: "transparent"
-    visible: (liveGeomVisible || _exiting) && !_suppressPillForRestoreGenie && targetScreen !== null
+    visible: overlay.floatingPillEnabled && (liveGeomVisible || _exiting) && !_suppressPillForRestoreGenie && targetScreen !== null
 
     WlrLayershell.namespace: "dms:niri-suite-controls"
     WlrLayershell.layer: WlrLayer.Top
