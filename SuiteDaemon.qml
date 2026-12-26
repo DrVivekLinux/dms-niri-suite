@@ -56,6 +56,10 @@ PluginComponent {
     property string _lastSyncedSpawnMode: ""
     property string _validatedExcludedApps: ""
     property string _rejectedExcludedApps: ""
+    property string _validatingExcludedApps: ""
+    property int _validateRunId: 0
+    property int _validateActiveRunId: 0
+    property bool _restartValidatePending: false
     property string _pendingStyleContent: ""
     property string _pendingStyleSig: ""
     property string _pendingSafeContent: ""
@@ -336,11 +340,22 @@ PluginComponent {
         root.defaultFloatHeight = _clampInt(data.defaultFloatHeight, 25, 100, 75);
         root.cascadeOffset = _clampInt(data.cascadeOffset, 0, 120, 32);
         const nextExcluded = typeof data.excludedApps === "string" ? data.excludedApps : "";
-        if (nextExcluded !== root.excludedApps) {
+        const excludedChanged = nextExcluded !== root.excludedApps;
+        root.excludedApps = nextExcluded;
+        if (excludedChanged) {
             root._rejectedExcludedApps = "";
             root._validatedExcludedApps = "";
+            root._pendingStyleContent = "";
+            root._pendingStyleSig = "";
+            root._pendingSafeContent = "";
+            root._pendingSafeSig = "";
+            if (styleValidateProcess.running) {
+                root._validateRunId++;
+                root._validatingExcludedApps = "";
+                root._restartValidatePending = true;
+                styleValidateProcess.running = false;
+            }
         }
-        root.excludedApps = nextExcluded;
         const prevCsdEnabled = root.csdSyncEnabled;
         root.showWindowControls = data.showWindowControls !== undefined ? Boolean(data.showWindowControls) : true;
         root.showDockFallbackBadge = data.showDockFallbackBadge !== undefined ? Boolean(data.showDockFallbackBadge) : false;
@@ -2634,9 +2649,22 @@ PluginComponent {
             root._pendingStyleSig = sig;
             root._pendingSafeContent = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId, true);
             root._pendingSafeSig = _buildFloatStyleSignature(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId) + "|omitExcl";
-            validateFileView.setText(content);
-            if (styleValidateProcess.running)
+            if (styleValidateProcess.running) {
+                // Same excludedApps already validating — keep it running and commit latest payload on exit.
+                if (root._validatingExcludedApps === root.excludedApps)
+                    return;
+                // Different/stale validation still tearing down — defer fresh launch until onExited fires.
+                root._validateRunId++;
+                root._validatingExcludedApps = "";
+                root._restartValidatePending = true;
                 styleValidateProcess.running = false;
+                return;
+            }
+            root._validateRunId++;
+            root._validateActiveRunId = root._validateRunId;
+            root._validatingExcludedApps = root.excludedApps;
+            root._restartValidatePending = false;
+            validateFileView.setText(content);
             styleValidateProcess.running = true;
             return;
         }
@@ -6194,10 +6222,29 @@ PluginComponent {
         }
 
         onExited: exitCode => {
-            if (root._destroying || root._pendingStyleContent === "")
+            if (root._destroying)
                 return;
+            const finishedRunId = root._validateActiveRunId;
+            const finishedExcl = root._validatingExcludedApps;
+            const shouldRestart = root._restartValidatePending;
+            // Ignore exits from terminated or superseded validation runs so valid patterns are never rejected.
+            if (finishedRunId !== root._validateRunId) {
+                if (shouldRestart) {
+                    root._restartValidatePending = false;
+                    Qt.callLater(root._syncFloatStyleFile);
+                }
+                return;
+            }
+            root._validatingExcludedApps = "";
+            if (root._pendingStyleContent === "") {
+                if (shouldRestart) {
+                    root._restartValidatePending = false;
+                    Qt.callLater(root._syncFloatStyleFile);
+                }
+                return;
+            }
             if (exitCode === 0) {
-                root._validatedExcludedApps = root.excludedApps;
+                root._validatedExcludedApps = finishedExcl;
                 root._rejectedExcludedApps = "";
                 const c = root._pendingStyleContent;
                 const s = root._pendingStyleSig;
@@ -6208,7 +6255,7 @@ PluginComponent {
                 root._commitFloatStyleContent(c, s);
             } else {
                 console.warn("niriSuite: rejected invalid excludedApps KDL regex (cached until changed):", styleValidateErr.text.trim());
-                root._rejectedExcludedApps = root.excludedApps;
+                root._rejectedExcludedApps = finishedExcl;
                 const sc = root._pendingSafeContent;
                 const ss = root._pendingSafeSig;
                 root._pendingStyleContent = "";
@@ -6217,6 +6264,10 @@ PluginComponent {
                 root._pendingSafeSig = "";
                 if (sc)
                     root._commitFloatStyleContent(sc, ss);
+            }
+            if (shouldRestart) {
+                root._restartValidatePending = false;
+                Qt.callLater(root._syncFloatStyleFile);
             }
         }
     }

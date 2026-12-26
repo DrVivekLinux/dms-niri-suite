@@ -181,10 +181,12 @@ PluginComponent {
     function originLabel(entry) {
         if (!entry)
             return "";
-        if (entry.originName)
-            return entry.originName;
-        if (entry.originIdx !== undefined && entry.originIdx !== null && entry.originIdx > 0)
-            return "WS " + entry.originIdx;
+        const name = entry.origWsName !== undefined ? entry.origWsName : entry.originName;
+        if (name)
+            return name;
+        const idx = entry.origWsIdx !== undefined ? entry.origWsIdx : entry.originIdx;
+        if (idx !== undefined && idx !== null && idx > 0)
+            return "WS " + idx;
         return "";
     }
 
@@ -663,8 +665,8 @@ PluginComponent {
                             anchors.bottom: parent.bottom
                             radius: Theme.cornerRadiusSmall
                             color: Theme.primary
-                            implicitWidth: Math.max(12, groupCountText.implicitWidth + 4)
-                            implicitHeight: 12
+                            implicitWidth: Math.max(Theme.spacingM, groupCountText.implicitWidth + Theme.spacingXS)
+                            implicitHeight: Theme.spacingM
 
                             StyledText {
                                 id: groupCountText
@@ -861,7 +863,7 @@ PluginComponent {
                                 id: minRow
                                 required property var modelData
                                 width: minimizedSection.width
-                                height: 48
+                                height: Theme.iconSizeLarge + Theme.spacingL
                                 radius: Theme.cornerRadiusSmall
                                 color: minRowMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceContainer
 

@@ -733,7 +733,7 @@ PanelWindow {
         interval: 250
         repeat: false
         onTriggered: {
-            if (overlay.liveGeomVisible && !overlay._exiting && (cMaxMouse.containsMouse || mMaxMouse.containsMouse)) {
+            if (overlay.liveGeomVisible && !overlay._exiting && (cMaxBtn.hovered || mMaxMouse.containsMouse)) {
                 overlay.hideTooltip();
                 overlay.snapPopoverOpen = true;
             }
@@ -745,7 +745,7 @@ PanelWindow {
         interval: 300
         repeat: false
         onTriggered: {
-            if (!cMaxMouse.containsMouse && !mMaxMouse.containsMouse && !snapPopHover.hovered) {
+            if (!cMaxBtn.hovered && !mMaxMouse.containsMouse && !snapPopHover.hovered) {
                 overlay._closeSnapPopover();
             }
         }
@@ -1329,15 +1329,15 @@ PanelWindow {
             top: true
         }
 
-        readonly property int shadowPad: Theme.elevationEnabled ? 12 : 0
-        margins.top: overlay.topBarClearance + 14 - shadowPad
+        readonly property int shadowPad: Theme.elevationEnabled ? Theme.spacingM : 0
+        margins.top: overlay.topBarClearance + Theme.spacingM + Theme.spacingXXS - shadowPad
         implicitWidth: hudRow.implicitWidth + Theme.spacingM * 2 + shadowPad * 2
-        implicitHeight: hudRow.implicitHeight + Theme.spacingS * 2 + 12 + shadowPad * 2
+        implicitHeight: hudRow.implicitHeight + Theme.spacingS * 2 + Theme.spacingM + shadowPad * 2
 
         Item {
             id: hudCard
             x: modeHudWindow.shadowPad
-            y: modeHudWindow.shadowPad + (overlay._hudShowing ? 0 : -6)
+            y: modeHudWindow.shadowPad + (overlay._hudShowing ? 0 : -(Theme.spacingXS + Theme.spacingXXS))
             width: hudRow.implicitWidth + Theme.spacingM * 2
             height: hudRow.implicitHeight + Theme.spacingS * 2
             opacity: overlay._hudShowing ? 1.0 : 0.0
@@ -2393,18 +2393,18 @@ PanelWindow {
             left: true
         }
 
-        readonly property int shadowPad: Theme.elevationEnabled ? 10 : 0
+        readonly property int shadowPad: Theme.elevationEnabled ? (Theme.spacingS + Theme.spacingXXS) : 0
         readonly property real cardW: snapPopRow.implicitWidth + Theme.spacingXS * 2
         readonly property real cardH: snapPopRow.implicitHeight + Theme.spacingXS * 2
         readonly property real anchorX: overlay._maxBtnCenterX > 0
             ? overlay._maxBtnCenterX
             : (overlay.clampedX + overlay.visualWidth / 2)
-        readonly property real minPopX: overlay.safeInsetLeft + 8
-        readonly property real maxPopX: Math.max(minPopX, overlay.outW - overlay.safeInsetRight - cardW - 8)
+        readonly property real minPopX: overlay.safeInsetLeft + Theme.spacingS
+        readonly property real maxPopX: Math.max(minPopX, overlay.outW - overlay.safeInsetRight - cardW - Theme.spacingS)
         readonly property real clampedPopX: Math.round(Math.max(minPopX, Math.min(maxPopX, anchorX - cardW / 2)))
-        readonly property real rawPopY: overlay.clampedY + overlay.pillH + 6
-        readonly property real minPopY: overlay.safeInsetTop + 4
-        readonly property real maxPopY: Math.max(minPopY, overlay.outH - overlay.safeInsetBottom - cardH - 8)
+        readonly property real rawPopY: overlay.clampedY + overlay.pillH + Theme.spacingXS + Theme.spacingXXS
+        readonly property real minPopY: overlay.safeInsetTop + Theme.spacingXS
+        readonly property real maxPopY: Math.max(minPopY, overlay.outH - overlay.safeInsetBottom - cardH - Theme.spacingS)
         readonly property real clampedPopY: Math.round(Math.max(minPopY, Math.min(maxPopY, rawPopY)))
 
         margins.left: clampedPopX - shadowPad
@@ -2423,7 +2423,7 @@ PanelWindow {
             id: snapPopCard
             property bool entered: false
             x: snapPopoverWindow.shadowPad
-            y: snapPopoverWindow.shadowPad + (entered ? 0 : -6)
+            y: snapPopoverWindow.shadowPad + (entered ? 0 : -(Theme.spacingXS + Theme.spacingXXS))
             width: snapPopoverWindow.cardW
             height: snapPopoverWindow.cardH
             opacity: entered ? 1.0 : 0.0
@@ -3026,13 +3026,16 @@ PanelWindow {
                     readonly property real cIconPx: Math.max(Theme.spacingM, Math.round(Theme.iconSizeSmall - Theme.spacingXXS))
                     readonly property real cMaxIconPx: Math.max(Theme.spacingM, Math.round(cIconPx - 1))
 
-                    Rectangle {
+                    DActionButton {
                         id: cMinBtn
-                        width: cosmicRow.cBtnSize
-                        height: cosmicRow.cBtnSize
-                        radius: height / 2
-                        color: cMinMouse.containsMouse ? overlay.btnHoverCol : "transparent"
-                        scale: cMinMouse.pressed ? 0.86 : (cMinMouse.containsMouse ? 1.08 : 1.0)
+                        buttonSize: cosmicRow.cBtnSize
+                        iconName: "minimize"
+                        iconSize: cosmicRow.cIconPx
+                        iconColor: hovered ? overlay.btnHoverIconCol : overlay.fgCol
+                        backgroundColor: hovered ? overlay.btnHoverCol : "transparent"
+                        stateColor: overlay.btnHoverIconCol
+                        circular: true
+                        scale: pressed ? 0.86 : (hovered ? 1.08 : 1.0)
                         anchors.verticalCenter: parent.verticalCenter
 
                         Behavior on scale {
@@ -3040,35 +3043,25 @@ PanelWindow {
                             NumberAnimation { duration: overlay.animationsOff ? 0 : 110; easing.type: Easing.OutCubic }
                         }
 
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: "minimize"
-                            size: cosmicRow.cIconPx
-                            color: cMinMouse.containsMouse ? overlay.btnHoverIconCol : overlay.fgCol
-                        }
-
-                        MouseArea {
-                            id: cMinMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: overlay.showTooltipFor(cMinBtn, "Minimize")
-                            onExited: overlay.hideTooltip()
-                            onClicked: {
-                                overlay.hideTooltip();
-                                if (overlay.daemon && overlay.targetWindowId >= 0)
-                                    overlay.daemon.minimizeWindow(overlay.targetWindowId);
-                            }
+                        onEntered: overlay.showTooltipFor(cMinBtn, "Minimize")
+                        onExited: overlay.hideTooltip()
+                        onClicked: {
+                            overlay.hideTooltip();
+                            if (overlay.daemon && overlay.targetWindowId >= 0)
+                                overlay.daemon.minimizeWindow(overlay.targetWindowId);
                         }
                     }
 
-                    Rectangle {
+                    DActionButton {
                         id: cMaxBtn
-                        width: cosmicRow.cBtnSize
-                        height: cosmicRow.cBtnSize
-                        radius: height / 2
-                        color: cMaxMouse.containsMouse ? overlay.btnHoverCol : "transparent"
-                        scale: cMaxMouse.pressed ? 0.86 : (cMaxMouse.containsMouse ? 1.08 : 1.0)
+                        buttonSize: cosmicRow.cBtnSize
+                        iconName: overlay.targetIsMaximized ? "close_fullscreen" : "open_in_full"
+                        iconSize: cosmicRow.cMaxIconPx
+                        iconColor: hovered ? overlay.btnHoverIconCol : overlay.fgCol
+                        backgroundColor: hovered ? overlay.btnHoverCol : "transparent"
+                        stateColor: overlay.btnHoverIconCol
+                        circular: true
+                        scale: pressed ? 0.86 : (hovered ? 1.08 : 1.0)
                         anchors.verticalCenter: parent.verticalCenter
 
                         Behavior on scale {
@@ -3076,50 +3069,47 @@ PanelWindow {
                             NumberAnimation { duration: overlay.animationsOff ? 0 : 110; easing.type: Easing.OutCubic }
                         }
 
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: overlay.targetIsMaximized ? "close_fullscreen" : "open_in_full"
-                            size: cosmicRow.cMaxIconPx
-                            color: cMaxMouse.containsMouse ? overlay.btnHoverIconCol : overlay.fgCol
+                        onEntered: {
+                            if (!overlay.snapPopoverOpen)
+                                overlay.showTooltipFor(cMaxBtn, overlay.targetIsMaximized ? "Restore Size" : "Maximize");
+                            overlay._onMaxBtnEntered(cMaxBtn);
+                        }
+                        onExited: {
+                            overlay.hideTooltip();
+                            overlay._onMaxBtnExited();
+                        }
+                        onClicked: {
+                            overlay.hideTooltip();
+                            overlay._closeSnapPopover();
+                            if (overlay.daemon && overlay.targetWindowId >= 0)
+                                overlay.daemon.maximizeWindow(overlay.targetWindowId);
                         }
 
                         MouseArea {
-                            id: cMaxMouse
                             anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            acceptedButtons: Qt.RightButton
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: {
-                                if (!overlay.snapPopoverOpen)
-                                    overlay.showTooltipFor(cMaxBtn, overlay.targetIsMaximized ? "Restore Size" : "Maximize");
-                                overlay._onMaxBtnEntered(cMaxBtn);
-                            }
-                            onExited: {
-                                overlay.hideTooltip();
-                                overlay._onMaxBtnExited();
-                            }
                             onClicked: mouse => {
-                                overlay.hideTooltip();
                                 if (mouse.button === Qt.RightButton) {
+                                    overlay.hideTooltip();
                                     overlay._openSnapPopoverNow(cMaxBtn);
-                                    return;
                                 }
-                                overlay._closeSnapPopover();
-                                if (overlay.daemon && overlay.targetWindowId >= 0)
-                                    overlay.daemon.maximizeWindow(overlay.targetWindowId);
                             }
                         }
                     }
 
-                    Rectangle {
+                    DActionButton {
                         id: cCloseBtn
-                        width: cosmicRow.cBtnSize
-                        height: cosmicRow.cBtnSize
-                        radius: height / 2
-                        color: cCloseMouse.containsMouse ? overlay.closeHoverCol : "transparent"
-                        border.width: (cCloseMouse.containsMouse && overlay.isBorderColorMode) ? 1 : 0
+                        buttonSize: cosmicRow.cBtnSize
+                        iconName: "close"
+                        iconSize: cosmicRow.cIconPx
+                        iconColor: hovered ? overlay.closeHoverIconCol : overlay.fgCol
+                        backgroundColor: hovered ? overlay.closeHoverCol : "transparent"
+                        stateColor: overlay.closeHoverIconCol
+                        border.width: (hovered && overlay.isBorderColorMode) ? 1 : 0
                         border.color: Theme.withAlpha(overlay.fgCol, 0.25)
-                        scale: cCloseMouse.pressed ? 0.86 : (cCloseMouse.containsMouse ? 1.08 : 1.0)
+                        circular: true
+                        scale: pressed ? 0.86 : (hovered ? 1.08 : 1.0)
                         anchors.verticalCenter: parent.verticalCenter
 
                         Behavior on scale {
@@ -3127,25 +3117,12 @@ PanelWindow {
                             NumberAnimation { duration: overlay.animationsOff ? 0 : 110; easing.type: Easing.OutCubic }
                         }
 
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: "close"
-                            size: cosmicRow.cIconPx
-                            color: cCloseMouse.containsMouse ? overlay.closeHoverIconCol : overlay.fgCol
-                        }
-
-                        MouseArea {
-                            id: cCloseMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: overlay.showTooltipFor(cCloseBtn, "Close")
-                            onExited: overlay.hideTooltip()
-                            onClicked: {
-                                overlay.hideTooltip();
-                                if (overlay.daemon && overlay.targetWindowId >= 0)
-                                    overlay.daemon.closeWindow(overlay.targetWindowId);
-                            }
+                        onEntered: overlay.showTooltipFor(cCloseBtn, "Close")
+                        onExited: overlay.hideTooltip()
+                        onClicked: {
+                            overlay.hideTooltip();
+                            if (overlay.daemon && overlay.targetWindowId >= 0)
+                                overlay.daemon.closeWindow(overlay.targetWindowId);
                         }
                     }
                 }

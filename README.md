@@ -4,7 +4,7 @@
 
 **Turn Niri into a hybrid scrolling + floating powerhouse inside DMS — complete with Specular Glass window controls, a 64-slice macOS Dock Genie, and 9 live theme-synced GLSL shaders.**
 
-[![Version](https://img.shields.io/badge/version-1.0.6-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.6)
+[![Version](https://img.shields.io/badge/version-1.0.7-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.7)
 [![Niri](https://img.shields.io/badge/Niri-26.04%2B-informational?style=flat-square)](https://github.com/YaLTeR/niri)
 [![DMS](https://img.shields.io/badge/DMS-2.2%2B%20Plugin-success?style=flat-square)](https://github.com/AvengeMedia/DankMaterialShell)
 [![Theme Sync](https://img.shields.io/badge/Colors-Live%20Theme%20Sync-purple?style=flat-square)](#9-live-theme-synced-glsl-shaders)
@@ -14,7 +14,7 @@
 
 https://github.com/user-attachments/assets/ca0b51b8-4736-4bba-9a1e-6ce7265a1789
 
-<img src="./assets/preview.png" alt="Niri Suite v1.0.6 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
+<img src="./assets/preview.png" alt="Niri Suite v1.0.7 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
 
 ---
 
