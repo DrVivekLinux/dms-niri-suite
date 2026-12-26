@@ -306,7 +306,7 @@ PluginComponent {
                         anchors.centerIn: parent
                         name: "view_column"
                         size: root.segIconPx
-                        color: !root.isFloatingMode ? Theme.primary : Theme.widgetIconColor
+                        color: !root.isFloatingMode ? Theme.widgetActiveIconColor : Theme.widgetIconColor
                         opacity: !root.isFloatingMode ? 1.0 : 0.72
 
                         Behavior on color {
@@ -353,7 +353,7 @@ PluginComponent {
                         anchors.centerIn: parent
                         name: "picture_in_picture_alt"
                         size: root.segIconPx
-                        color: root.isFloatingMode ? Theme.primary : Theme.widgetIconColor
+                        color: root.isFloatingMode ? Theme.widgetActiveIconColor : Theme.widgetIconColor
                         opacity: root.isFloatingMode ? 1.0 : 0.72
 
                         Behavior on color {

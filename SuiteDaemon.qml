@@ -113,6 +113,7 @@ PluginComponent {
     property string _originalButtonLayout: ""
     property var _lastAppliedButtonLayout: null
     property bool _csdInitialReadDone: false
+    property bool _settingsLoadedOnce: false
 
     // NiriService diff-sync snapshots (avoids spawning duplicate event-stream / outputs processes)
     property var _prevNiriWindowsMap: ({})
@@ -339,6 +340,9 @@ PluginComponent {
         if (root.csdSyncEnabled && root._hasSavedButtonLayout && root._lastAppliedButtonLayout !== root._originalButtonLayout) {
             Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", root._originalButtonLayout]);
         }
+        if (root._hasSavedButtonLayout) {
+            _clearSavedButtonLayout();
+        }
         // Write a completely rule-free comment-only file on unload so disabling leaves Niri untouched
         styleFileView.setText("// Managed by niriSuite — unloaded.\n");
         if (typeof NiriService !== "undefined" && typeof NiriService.send === "function") {
@@ -472,7 +476,15 @@ PluginComponent {
         _publish("currentMode", getWorkspaceMode(root.activeWorkspaceId));
         _publishSnapZoneRects();
 
-        if (root.csdSyncEnabled && !root._csdInitialReadDone && !csdReadProcess.running) {
+        if (root._settingsLoadedOnce && root.csdSyncEnabled && !prevCsdEnabled) {
+            // Re-read current gsettings button-layout fresh whenever user toggles sync false -> true
+            root._originalButtonLayout = "";
+            root._hasSavedButtonLayout = false;
+            root._csdInitialReadDone = false;
+            if (csdReadProcess.running)
+                csdReadProcess.running = false;
+            csdReadProcess.running = true;
+        } else if (root.csdSyncEnabled && !root._csdInitialReadDone && !csdReadProcess.running) {
             csdReadProcess.running = true;
         } else if (root._csdInitialReadDone) {
             if (!root.csdSyncEnabled && prevCsdEnabled) {
@@ -481,6 +493,7 @@ PluginComponent {
                 _syncCsdButtonLayout();
             }
         }
+        root._settingsLoadedOnce = true;
         _publishFocusedGeometry();
         _syncFloatStyleFile();
     }
@@ -1255,10 +1268,21 @@ PluginComponent {
         _applyButtonLayout(_desiredButtonLayout());
     }
 
+    function _clearSavedButtonLayout() {
+        root._originalButtonLayout = "";
+        root._hasSavedButtonLayout = false;
+        root._csdInitialReadDone = false;
+        if (root.pluginService && root.pluginId) {
+            root.pluginService.savePluginState(root.pluginId, "hasSavedButtonLayout", false);
+            root.pluginService.savePluginState(root.pluginId, "originalButtonLayout", "");
+        }
+    }
+
     function _restoreOriginalButtonLayout() {
         if (!root._csdInitialReadDone || !root._hasSavedButtonLayout)
             return;
         _applyButtonLayout(root._originalButtonLayout);
+        _clearSavedButtonLayout();
     }
 
     function _applyModeToAllWorkspaces(mode) {
@@ -1335,10 +1359,13 @@ PluginComponent {
 
     function _getTabHeadroom() {
         if (!root.floatingPillEnabled)
-            return 4;
-        if (root.floatingPillStyle === "floating-pill")
-            return 28 + 8;
-        return 26 + 4;
+            return Math.round(Theme.spacingXS);
+        if (root.floatingPillStyle === "floating-pill") {
+            const pillH = Math.round(Theme.iconSizeMedium + Theme.spacingS);
+            return pillH + Math.round(Theme.spacingXS + Theme.spacingXXS * 2);
+        }
+        const tabH = Math.round(Theme.iconSizeSmall + Theme.spacingS + Theme.spacingXXS);
+        return tabH + Math.round(Theme.spacingXS);
     }
 
     function _getMinWorkY() {
