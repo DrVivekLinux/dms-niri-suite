@@ -757,8 +757,8 @@ PanelWindow {
         property string label: "Left 50%"
         readonly property bool isHovered: halfMouse.containsMouse
 
-        implicitWidth: 68
-        implicitHeight: 50
+        implicitWidth: Math.round(Theme.iconSizeLarge * 2 + Theme.spacingXS)
+        implicitHeight: Math.round(Theme.iconSizeLarge + Theme.iconSizeSmall + Theme.spacingXXS)
         radius: Theme.cornerRadiusSmall
         color: isHovered ? Theme.withAlpha(Theme.primary, 0.2) : Theme.surfaceContainer
         border.width: isHovered ? 1.5 : 1
@@ -766,13 +766,13 @@ PanelWindow {
 
         Column {
             anchors.centerIn: parent
-            spacing: 3
+            spacing: Math.max(2, Math.round(Theme.spacingXXS * 1.5))
 
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 44
-                height: 24
-                radius: 3
+                width: Math.round(Theme.iconSizeLarge + Theme.spacingM)
+                height: Math.round(Theme.iconSize)
+                radius: Math.max(2, Math.round(Theme.cornerRadiusXXS))
                 color: Theme.surfaceContainerHigh
                 border.width: 1
                 border.color: halfBtn.isHovered
@@ -781,7 +781,7 @@ PanelWindow {
 
                 Item {
                     anchors.fill: parent
-                    anchors.margins: 3
+                    anchors.margins: Math.max(2, Math.round(Theme.spacingXXS * 1.5))
 
                     Rectangle {
                         x: halfBtn.zone === "right"
@@ -1375,8 +1375,8 @@ PanelWindow {
                 spacing: Theme.spacingS
 
                 Rectangle {
-                    width: 24
-                    height: 24
+                    width: Theme.iconSize
+                    height: Theme.iconSize
                     radius: height / 2
                     color: Theme.withAlpha(Theme.primary, 0.18)
                     anchors.verticalCenter: parent.verticalCenter
@@ -1384,7 +1384,7 @@ PanelWindow {
                     DIcon {
                         anchors.centerIn: parent
                         name: overlay._hudMode === "float" ? "picture_in_picture_alt" : "view_column"
-                        size: 14
+                        size: Math.max(Theme.spacingM, Math.round(Theme.iconSizeSmall - Theme.spacingXXS))
                         color: Theme.primary
                     }
                 }
@@ -3015,17 +3015,21 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: Theme.spacingXXS
 
-                // COSMIC preset: clean 14px DIcon buttons with soft 22px circular hover states
+                // COSMIC preset: Theme-sized DIcon buttons with circular hover states
                 Row {
                     id: cosmicRow
                     visible: !overlay.isMacosStyle
                     spacing: Theme.spacingXXS
                     anchors.verticalCenter: parent.verticalCenter
 
+                    readonly property real cBtnSize: Math.round(Theme.iconSizeMedium + Theme.spacingXXS)
+                    readonly property real cIconPx: Math.max(Theme.spacingM, Math.round(Theme.iconSizeSmall - Theme.spacingXXS))
+                    readonly property real cMaxIconPx: Math.max(Theme.spacingM, Math.round(cIconPx - 1))
+
                     Rectangle {
                         id: cMinBtn
-                        width: 22
-                        height: 22
+                        width: cosmicRow.cBtnSize
+                        height: cosmicRow.cBtnSize
                         radius: height / 2
                         color: cMinMouse.containsMouse ? overlay.btnHoverCol : "transparent"
                         scale: cMinMouse.pressed ? 0.86 : (cMinMouse.containsMouse ? 1.08 : 1.0)
@@ -3039,7 +3043,7 @@ PanelWindow {
                         DIcon {
                             anchors.centerIn: parent
                             name: "minimize"
-                            size: 14
+                            size: cosmicRow.cIconPx
                             color: cMinMouse.containsMouse ? overlay.btnHoverIconCol : overlay.fgCol
                         }
 
@@ -3060,8 +3064,8 @@ PanelWindow {
 
                     Rectangle {
                         id: cMaxBtn
-                        width: 22
-                        height: 22
+                        width: cosmicRow.cBtnSize
+                        height: cosmicRow.cBtnSize
                         radius: height / 2
                         color: cMaxMouse.containsMouse ? overlay.btnHoverCol : "transparent"
                         scale: cMaxMouse.pressed ? 0.86 : (cMaxMouse.containsMouse ? 1.08 : 1.0)
@@ -3075,7 +3079,7 @@ PanelWindow {
                         DIcon {
                             anchors.centerIn: parent
                             name: overlay.targetIsMaximized ? "close_fullscreen" : "open_in_full"
-                            size: 13
+                            size: cosmicRow.cMaxIconPx
                             color: cMaxMouse.containsMouse ? overlay.btnHoverIconCol : overlay.fgCol
                         }
 
@@ -3109,8 +3113,8 @@ PanelWindow {
 
                     Rectangle {
                         id: cCloseBtn
-                        width: 22
-                        height: 22
+                        width: cosmicRow.cBtnSize
+                        height: cosmicRow.cBtnSize
                         radius: height / 2
                         color: cCloseMouse.containsMouse ? overlay.closeHoverCol : "transparent"
                         border.width: (cCloseMouse.containsMouse && overlay.isBorderColorMode) ? 1 : 0
@@ -3126,7 +3130,7 @@ PanelWindow {
                         DIcon {
                             anchors.centerIn: parent
                             name: "close"
-                            size: 14
+                            size: cosmicRow.cIconPx
                             color: cCloseMouse.containsMouse ? overlay.closeHoverIconCol : overlay.fgCol
                         }
 
@@ -3146,7 +3150,7 @@ PanelWindow {
                     }
                 }
 
-                // macOS preset: crisp 11px traffic-light dots (Close, Minimize, Maximize)
+                // macOS preset: Theme-scaled traffic-light dots (Close, Minimize, Maximize)
                 Row {
                     id: macosRow
                     visible: overlay.isMacosStyle
@@ -3155,12 +3159,14 @@ PanelWindow {
                     rightPadding: Theme.spacingXXS
                     anchors.verticalCenter: parent.verticalCenter
 
+                    readonly property real dotSize: Math.max(Theme.spacingS + Theme.spacingXXS, Math.round(Theme.iconSizeSmall - Theme.spacingXS - 1))
+                    readonly property real dotIconPx: Math.max(Theme.spacingXS + Theme.spacingXXS, Math.round(Theme.iconSizeSmall * 0.44))
                     readonly property bool clusterHovered: mCloseMouse.containsMouse || mMinMouse.containsMouse || mMaxMouse.containsMouse
 
                     Rectangle {
                         id: mCloseBtn
-                        width: 11
-                        height: 11
+                        width: macosRow.dotSize
+                        height: macosRow.dotSize
                         radius: height / 2
                         color: Theme.error
                         border.width: overlay.isBorderColorMode ? 1 : 0
@@ -3177,7 +3183,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             opacity: (macosRow.clusterHovered || pillHover.hovered) ? 1.0 : 0.0
                             name: "close"
-                            size: 7
+                            size: macosRow.dotIconPx
                             color: Theme.surface
 
                             Behavior on opacity {
@@ -3189,7 +3195,7 @@ PanelWindow {
                         MouseArea {
                             id: mCloseMouse
                             anchors.fill: parent
-                            anchors.margins: -4
+                            anchors.margins: -Theme.spacingXS
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: overlay.showTooltipFor(mCloseBtn, "Close")
@@ -3204,8 +3210,8 @@ PanelWindow {
 
                     Rectangle {
                         id: mMinBtn
-                        width: 11
-                        height: 11
+                        width: macosRow.dotSize
+                        height: macosRow.dotSize
                         radius: height / 2
                         color: Theme.warning
                         border.width: overlay.isBorderColorMode ? 1 : 0
@@ -3222,7 +3228,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             opacity: (macosRow.clusterHovered || pillHover.hovered) ? 1.0 : 0.0
                             name: "remove"
-                            size: 7
+                            size: macosRow.dotIconPx
                             color: Theme.surface
 
                             Behavior on opacity {
@@ -3234,7 +3240,7 @@ PanelWindow {
                         MouseArea {
                             id: mMinMouse
                             anchors.fill: parent
-                            anchors.margins: -4
+                            anchors.margins: -Theme.spacingXS
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: overlay.showTooltipFor(mMinBtn, "Minimize")
@@ -3249,8 +3255,8 @@ PanelWindow {
 
                     Rectangle {
                         id: mMaxBtn
-                        width: 11
-                        height: 11
+                        width: macosRow.dotSize
+                        height: macosRow.dotSize
                         radius: height / 2
                         color: Theme.success
                         border.width: overlay.isBorderColorMode ? 1 : 0
@@ -3267,7 +3273,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             opacity: (macosRow.clusterHovered || pillHover.hovered) ? 1.0 : 0.0
                             name: overlay.targetIsMaximized ? "close_fullscreen" : "open_in_full"
-                            size: 7
+                            size: macosRow.dotIconPx
                             color: Theme.surface
 
                             Behavior on opacity {
@@ -3279,7 +3285,7 @@ PanelWindow {
                         MouseArea {
                             id: mMaxMouse
                             anchors.fill: parent
-                            anchors.margins: -4
+                            anchors.margins: -Theme.spacingXS
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             cursorShape: Qt.PointingHandCursor

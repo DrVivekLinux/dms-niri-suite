@@ -1,8 +1,8 @@
 {
     "id": "niriSuite",
     "name": "Niri Suite",
-    "description": "Hybrid scrolling + floating window manager suite for Niri inside DMS with Specular Glass controls, 64-slice Dock Genie, and 9 live theme-synced GLSL shaders. Appends an optional include line to ~/.config/niri/config.kdl (with backup) and offers opt-in GTK button-layout syncing via gsettings.",
-    "version": "1.0.5",
+    "description": "Hybrid scrolling + floating window manager suite for Niri 26.04+ inside DMS with Specular Glass controls, 64-slice Dock Genie, floating window shadows, and 9 live theme-synced GLSL shaders (open/close/resize shaders and floating shadows enabled by default). Appends an optional include line to ~/.config/niri/config.kdl (with backup) and offers opt-in GTK button-layout syncing via gsettings (off by default).",
+    "version": "1.0.6",
     "author": "DrVivekLinux",
     "repo": "https://github.com/DrVivekLinux/dms-niri-suite",
     "license": "MIT",

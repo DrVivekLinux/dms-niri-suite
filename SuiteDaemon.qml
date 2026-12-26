@@ -55,13 +55,25 @@ PluginComponent {
     property string _lastFloatStyleSignature: ""
     property string _lastSyncedSpawnMode: ""
     property string _validatedExcludedApps: ""
+    property string _rejectedExcludedApps: ""
     property string _pendingStyleContent: ""
     property string _pendingStyleSig: ""
+    property string _pendingSafeContent: ""
+    property string _pendingSafeSig: ""
     property bool _floatStyleIncludeChecked: false
     property bool _suppressingNiriToast: false
     property bool focusFollowsMouseDetected: false
     readonly property string _floatStylePath: Quickshell.env("HOME") + "/.config/niri/dms/niri-suite.kdl"
-    readonly property string _validateStylePath: "/tmp/niri-suite-validate.kdl"
+    readonly property string _validateDir: {
+        const xdgRun = Quickshell.env("XDG_RUNTIME_DIR");
+        if (xdgRun && xdgRun.trim() !== "")
+            return xdgRun.trim();
+        const xdgCache = Quickshell.env("XDG_CACHE_HOME");
+        if (xdgCache && xdgCache.trim() !== "")
+            return xdgCache.trim() + "/dms/niri-suite";
+        return Quickshell.env("HOME") + "/.cache/dms/niri-suite";
+    }
+    readonly property string _validateStylePath: _validateDir + "/dms-niri-suite-validate.kdl"
 
     // Auto-detected Niri KDL border / focus-ring / corner metrics (defaults match stock Niri)
     property bool _kdlFocusRingEnabled: true
@@ -158,9 +170,6 @@ PluginComponent {
     })
     property var _pendingMinimizeStashes: []
     property var _pendingGenieRestore: null
-    property int _postRestoreSyncWindowId: -1
-    property int _postRestoreSyncTargetWsId: -1
-    property int _postRestoreSyncStep: 0
 
     // Virtual Minimize state
     // Map: { [String(windowId)]: { id, appId, title, origWsId, origWsName, origWsIdx, origOutput, wasFloating, geom, timestamp } }
@@ -268,7 +277,6 @@ PluginComponent {
         genieRestoreHandoffTimer.stop();
         veiledDockLiftTimer.stop();
         veilWatchdogTimer.stop();
-        postRestoreSyncTimer.stop();
         _veiledWindows = ({});
         _pendingVeilLiftIds = ({});
         _pendingMinimizeStashes = [];
@@ -327,7 +335,12 @@ PluginComponent {
         root.defaultFloatWidth = _clampInt(data.defaultFloatWidth, 25, 100, 75);
         root.defaultFloatHeight = _clampInt(data.defaultFloatHeight, 25, 100, 75);
         root.cascadeOffset = _clampInt(data.cascadeOffset, 0, 120, 32);
-        root.excludedApps = typeof data.excludedApps === "string" ? data.excludedApps : "";
+        const nextExcluded = typeof data.excludedApps === "string" ? data.excludedApps : "";
+        if (nextExcluded !== root.excludedApps) {
+            root._rejectedExcludedApps = "";
+            root._validatedExcludedApps = "";
+        }
+        root.excludedApps = nextExcluded;
         const prevCsdEnabled = root.csdSyncEnabled;
         root.showWindowControls = data.showWindowControls !== undefined ? Boolean(data.showWindowControls) : true;
         root.showDockFallbackBadge = data.showDockFallbackBadge !== undefined ? Boolean(data.showDockFallbackBadge) : false;
@@ -1301,17 +1314,21 @@ PluginComponent {
         "dms_dir = os.path.join(cfg_dir, 'dms')",
         "cfg = os.path.join(cfg_dir, 'config.kdl')",
         "frag = os.path.join(dms_dir, 'niri-suite.kdl')",
-        "bak = os.path.join(cfg_dir, 'config.kdl.niriSuite.bak')",
-        "tmp = os.path.join(cfg_dir, '.config.kdl.nfs-tmp')",
         "inc_line = 'include optional=true \"dms/niri-suite.kdl\" // niriSuite'",
         "os.makedirs(dms_dir, exist_ok=True)",
+        "val_dir = os.environ.get('XDG_RUNTIME_DIR') or os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'dms', 'niri-suite')",
+        "os.makedirs(val_dir, mode=0o700, exist_ok=True)",
         "if not os.path.exists(frag):",
         "    ftmp = frag + '.tmp'",
         "    with open(ftmp, 'w', encoding='utf-8') as f: f.write('// Managed by niriSuite\\n')",
         "    os.replace(ftmp, frag)",
         "if not os.path.exists(cfg):",
         "    sys.exit(0)",
-        "with open(cfg, 'r', encoding='utf-8') as f: text = f.read()",
+        "real_cfg = os.path.realpath(cfg)",
+        "real_dir = os.path.dirname(real_cfg)",
+        "bak = os.path.join(real_dir, 'config.kdl.niriSuite.bak')",
+        "tmp = os.path.join(real_dir, '.config.kdl.nfs-tmp')",
+        "with open(real_cfg, 'r', encoding='utf-8') as f: text = f.read()",
         "if 'dms/niri-suite.kdl' in text:",
         "    sys.exit(0)",
         "sep = '' if text.endswith('\\n') else '\\n'",
@@ -1322,8 +1339,8 @@ PluginComponent {
         "    sys.stderr.write((res.stderr or res.stdout).strip())",
         "    sys.exit(2)",
         "if not os.path.exists(bak):",
-        "    shutil.copy2(cfg, bak)",
-        "os.replace(tmp, cfg)",
+        "    shutil.copy2(real_cfg, bak)",
+        "os.replace(tmp, real_cfg)",
         "print('included')"
     ].join("\n")
 
@@ -2286,17 +2303,19 @@ PluginComponent {
         return "r" + hashes + "\"" + s + "\"" + hashes;
     }
 
-    function _buildOpenFloatRuleBlock(spawnFloatActive) {
+    function _buildOpenFloatRuleBlock(spawnFloatActive, omitExclusions) {
         if (!spawnFloatActive)
             return [];
         const propW = Math.max(0.25, Math.min(1.0, root.defaultFloatWidth / 100)).toFixed(4);
         const propH = Math.max(0.25, Math.min(1.0, root.defaultFloatHeight / 100)).toFixed(4);
 
         const lines = ["", "window-rule {"];
-        for (let i = 0; i < root._excludedRegexes.length; i++) {
-            const re = root._excludedRegexes[i];
-            if (re && re.source)
-                lines.push("    exclude app-id=" + _kdlRawString("(?i)" + re.source));
+        if (!omitExclusions) {
+            for (let i = 0; i < root._excludedRegexes.length; i++) {
+                const re = root._excludedRegexes[i];
+                if (re && re.source)
+                    lines.push("    exclude app-id=" + _kdlRawString("(?i)" + re.source));
+            }
         }
         lines.push(
             "    open-floating true",
@@ -2433,12 +2452,12 @@ PluginComponent {
             veilWatchdogTimer.stop();
     }
 
-    function _buildFloatStyleContent(squareActive, shadowsActive, openPreset, closePreset, resizePreset, spawnFloatActive, veiledMap, squareAppId) {
+    function _buildFloatStyleContent(squareActive, shadowsActive, openPreset, closePreset, resizePreset, spawnFloatActive, veiledMap, squareAppId, omitExclusions) {
         const parts = ["// Managed by niriSuite — auto-included via optional=true."];
         const shaderLines = _buildShaderAnimationBlock(openPreset, closePreset, resizePreset);
         for (let i = 0; i < shaderLines.length; i++)
             parts.push(shaderLines[i]);
-        const spawnLines = _buildOpenFloatRuleBlock(Boolean(spawnFloatActive));
+        const spawnLines = _buildOpenFloatRuleBlock(Boolean(spawnFloatActive), Boolean(omitExclusions));
         for (let i = 0; i < spawnLines.length; i++)
             parts.push(spawnLines[i]);
         // Override DMS's global tiled-state true so GTK/Firefox floating windows keep edge-resize cursors & hitboxes
@@ -2597,21 +2616,24 @@ PluginComponent {
         const squareAppId = squareActive && win.app_id ? String(win.app_id) : "";
         const activeMode = getWorkspaceMode(root.activeWorkspaceId);
         const spawnFloatActive = activeMode === "float";
-        const sig = _buildFloatStyleSignature(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId);
+        const exclRejected = root.excludedApps.trim() !== "" && root._rejectedExcludedApps === root.excludedApps;
+        const sig = _buildFloatStyleSignature(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId) + (exclRejected ? "|omitExcl" : "");
         root._lastSyncedSpawnMode = activeMode;
         if (sig === root._lastFloatStyleSignature)
             return;
 
-        const content = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId);
+        const content = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId, exclRejected);
         if (content === root._lastFloatStyleContent) {
             root._lastFloatStyleSignature = sig;
             return;
         }
 
-        // Validate staged KDL whenever excludedApps is non-empty and changed (prevents bad Rust regex breaking Niri!)
-        if (spawnFloatActive && root.excludedApps.trim() !== "" && root._validatedExcludedApps !== root.excludedApps) {
+        // Validate staged KDL once per distinct excludedApps value (cached rejection prevents validate loop!)
+        if (spawnFloatActive && root.excludedApps.trim() !== "" && !exclRejected && root._validatedExcludedApps !== root.excludedApps) {
             root._pendingStyleContent = content;
             root._pendingStyleSig = sig;
+            root._pendingSafeContent = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId, true);
+            root._pendingSafeSig = _buildFloatStyleSignature(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId) + "|omitExcl";
             validateFileView.setText(content);
             if (styleValidateProcess.running)
                 styleValidateProcess.running = false;
@@ -3501,40 +3523,6 @@ PluginComponent {
         return nextSeq;
     }
 
-    function _schedulePostRestoreSync(windowId, targetWsId) {
-        root._postRestoreSyncWindowId = Number(windowId);
-        root._postRestoreSyncTargetWsId = Number(targetWsId);
-        root._postRestoreSyncStep = 0;
-        postRestoreSyncTimer.interval = 40;
-        postRestoreSyncTimer.restart();
-    }
-
-    function _applyPostRestoreWindowsSnapshot(rawJson) {
-        if (!rawJson)
-            return;
-        let parsed = null;
-        try {
-            parsed = JSON.parse(rawJson);
-        } catch (err) {
-            return;
-        }
-        if (!Array.isArray(parsed))
-            return;
-        root.windows = parsed;
-        const winId = root._postRestoreSyncWindowId;
-        const targetWin = winId >= 0 ? _findWindowById(winId) : null;
-        if (targetWin && !_isStashWorkspaceId(targetWin.workspace_id)) {
-            if (targetWin.workspace_id !== undefined && targetWin.workspace_id !== null)
-                _setActiveWorkspace(Number(targetWin.workspace_id));
-            if (targetWin.is_focused || root.focusedWindowId === winId) {
-                root.focusedWindowId = winId;
-                root.windows = _applyFocusedIdToWindows(root.windows, winId);
-            }
-        }
-        _refreshActiveWindow();
-        _publishFocusedGeometry();
-    }
-
     function _dispatchRestoreActions(idKey, windowId, entry, target, win, wasFloating, switchFocusFirst, keepVeilActive) {
         _clearPending("_pendingParkMoveUntil", idKey);
         if (!keepVeilActive)
@@ -3580,10 +3568,12 @@ PluginComponent {
         enqueueAction(["focus-window", "--id", idKey]);
         _maybeUnsetEmptyStash(Number(windowId));
 
-        // Force fresh geometry + active-window sync at 40ms & 120ms post-handoff so the title bar
-        // pill always appears even if Niri doesn't re-emit WindowFocusChanged.
+        // Refresh restored state directly from NiriService.windows (zero niri msg polling!)
+        if (typeof NiriService !== "undefined" && Array.isArray(NiriService.windows)) {
+            root.windows = NiriService.windows.slice();
+        }
         _refreshActiveWindow();
-        _schedulePostRestoreSync(windowId, target && target.wsId !== undefined ? target.wsId : -1);
+        _publishFocusedGeometry();
     }
 
     function _flushPendingGenieRestore() {
@@ -5135,105 +5125,7 @@ PluginComponent {
         settledFocusTimer.restart();
     }
 
-    function _handleEventLine(line) {
-        const trimmed = line.trim();
-        if (!trimmed)
-            return;
-        let event;
-        try {
-            event = JSON.parse(trimmed);
-        } catch (e) {
-            return;
-        }
-        if (!event || typeof event !== "object")
-            return;
-
-        if (!root.streamConnected) {
-            root.streamConnected = true;
-            root._reconnectDelayMs = 500;
-            _publish("streamConnected", true);
-        }
-
-        const keys = Object.keys(event);
-        if (keys.length === 0)
-            return;
-        const eventType = keys[0];
-        const payload = event[eventType];
-
-        switch (eventType) {
-        case "WorkspacesChanged":
-            _handleWorkspacesChanged(payload);
-            break;
-        case "WorkspaceActivated":
-            _handleWorkspaceActivated(payload);
-            break;
-        case "WorkspaceActiveWindowChanged":
-            _handleWorkspaceActiveWindowChanged(payload);
-            break;
-        case "WindowsChanged":
-            _handleWindowsChanged(payload);
-            break;
-        case "WindowOpenedOrChanged":
-            _handleWindowOpenedOrChanged(payload);
-            break;
-        case "WindowClosed":
-            _handleWindowClosed(payload);
-            break;
-        case "WindowFocusChanged":
-            _handleWindowFocusChanged(payload);
-            break;
-        case "WindowLayoutsChanged":
-            _handleWindowLayoutsChanged(payload);
-            break;
-        case "OutputsChanged":
-            _handleOutputsChanged(payload);
-            break;
-        case "ConfigLoaded":
-            if (!root._suppressingNiriToast) {
-                _checkFocusFollowsMouse();
-                _checkNiriMetrics();
-            }
-            break;
-        case "OverviewOpenedOrClosed": {
-            const wasOpen = root.overviewOpen;
-            root.overviewOpen = Boolean(payload && payload.is_open);
-            if (wasOpen && !root.overviewOpen) {
-                let unstashed = false;
-                if (root.focusedWindowId >= 0) {
-                    unstashed = _checkAutoUnstash(root.focusedWindowId);
-                }
-                if (!unstashed) {
-                    for (let i = 0; i < root.windows.length; i++) {
-                        const w = root.windows[i];
-                        if (w && w.is_focused && _isStashWorkspaceId(w.workspace_id)) {
-                            unstashed = _checkAutoUnstash(w.id);
-                            if (unstashed)
-                                break;
-                        }
-                    }
-                }
-                if (!unstashed) {
-                    const wsKeys = Object.keys(root.workspaces);
-                    for (let i = 0; i < wsKeys.length; i++) {
-                        const ws = root.workspaces[wsKeys[i]];
-                        if (ws && _isStashName(ws.name) && (ws.is_focused || ws.is_active)) {
-                            const cand = _findStashCandidateWindow(ws);
-                            if (cand)
-                                _checkAutoUnstash(cand.id);
-                            break;
-                        }
-                    }
-                }
-            }
-            _publishFocusedGeometry();
-            break;
-        }
-        default:
-            break;
-        }
-    }
-
-    function _handleWorkspacesChanged(data) {
+    function _handleWorkspacesChanged(data, skipSetActive) {
         if (!data || !Array.isArray(data.workspaces))
             return;
         const map = {};
@@ -5290,7 +5182,7 @@ PluginComponent {
         }
         if (seeded)
             root._lastRealWorkspaceByOutput = nextLast;
-        if (resolvedWsId >= 0)
+        if (resolvedWsId >= 0 && !skipSetActive)
             _setActiveWorkspace(resolvedWsId);
         _reconcileStashWindows();
     }
@@ -5466,50 +5358,6 @@ PluginComponent {
             if (getWorkspaceMode(wsId) === "float") {
                 _scheduleBounceSweep(180);
             }
-        }
-    }
-
-    function _handleWorkspaceActiveWindowChanged(data) {
-        if (!data || data.workspace_id === undefined || data.workspace_id === null)
-            return;
-        const wsId = Number(data.workspace_id);
-        const wsKey = String(wsId);
-        const activeWinId = data.active_window_id;
-        const ws = root.workspaces[wsKey];
-
-        if (ws) {
-            const updatedWs = Object.assign({}, root.workspaces);
-            updatedWs[wsKey] = Object.assign({}, ws, { active_window_id: activeWinId });
-            root.workspaces = updatedWs;
-        }
-
-        if (_isStashWorkspaceId(wsId)) {
-            if (activeWinId !== null && activeWinId !== undefined && ws && (ws.is_focused || ws.is_active)) {
-                _checkAutoUnstash(activeWinId);
-            }
-            return;
-        }
-        if (activeWinId === null || activeWinId === undefined)
-            return;
-
-        const isActiveWs = (wsId === root.activeWorkspaceId) || Boolean(ws && (ws.is_focused || ws.is_active));
-        if (!isActiveWs)
-            return;
-
-        const targetWin = _findWindowById(activeWinId);
-        if (targetWin && _isStashWorkspaceId(targetWin.workspace_id))
-            return;
-
-        root.focusedWindowId = Number(activeWinId);
-        if (targetWin) {
-            root.windows = _applyFocusedIdToWindows(root.windows, activeWinId);
-            _refreshActiveWindow();
-            _scheduleSettledFocus(activeWinId);
-            if (_windowShouldTriggerBounce(targetWin)) {
-                _scheduleBounceSweep(140);
-            }
-        } else {
-            _publishFocusedGeometry();
         }
     }
 
@@ -6137,32 +5985,6 @@ PluginComponent {
     }
 
     Timer {
-        id: postRestoreSyncTimer
-        interval: 40
-        repeat: false
-        running: false
-        onTriggered: {
-            if (root._destroying || root._postRestoreSyncWindowId < 0)
-                return;
-            if (!postRestoreSyncProc.running)
-                postRestoreSyncProc.running = true;
-            if (root._postRestoreSyncStep === 0) {
-                root._postRestoreSyncStep = 1;
-                postRestoreSyncTimer.interval = 80;
-                postRestoreSyncTimer.restart();
-            }
-        }
-    }
-
-    Process {
-        id: postRestoreSyncProc
-        command: ["niri", "msg", "--json", "windows"]
-        stdout: StdioCollector {
-            onStreamFinished: root._applyPostRestoreWindowsSnapshot(text)
-        }
-    }
-
-    Timer {
         id: autoFloatSettleTimer
         interval: 100
         repeat: false
@@ -6204,13 +6026,20 @@ PluginComponent {
             _publish("streamConnected", true);
         }
         const list = NiriService.allWorkspaces;
-        _handleWorkspacesChanged({ workspaces: list });
+        const prevActiveId = root.activeWorkspaceId;
+        let nextFocusedId = -1;
         for (let i = 0; i < list.length; i++) {
             const ws = list[i];
-            if (ws && ws.is_focused && Number(ws.id) !== root.activeWorkspaceId && !_isStashWorkspaceId(ws.id)) {
-                _handleWorkspaceActivated({ id: ws.id, focused: true });
+            if (ws && ws.is_focused && !_isStashWorkspaceId(ws.id)) {
+                nextFocusedId = Number(ws.id);
                 break;
             }
+        }
+        // Keep previous activeWorkspaceId intact until _handleWorkspaceActivated fires so slide animation runs!
+        const switched = prevActiveId >= 0 && nextFocusedId >= 0 && nextFocusedId !== prevActiveId;
+        _handleWorkspacesChanged({ workspaces: list }, switched);
+        if (switched) {
+            _handleWorkspaceActivated({ id: nextFocusedId, focused: true });
         }
     }
 
@@ -6369,15 +6198,25 @@ PluginComponent {
                 return;
             if (exitCode === 0) {
                 root._validatedExcludedApps = root.excludedApps;
+                root._rejectedExcludedApps = "";
                 const c = root._pendingStyleContent;
                 const s = root._pendingStyleSig;
                 root._pendingStyleContent = "";
                 root._pendingStyleSig = "";
+                root._pendingSafeContent = "";
+                root._pendingSafeSig = "";
                 root._commitFloatStyleContent(c, s);
             } else {
-                console.warn("niriSuite: rejected invalid excludedApps KDL regex:", styleValidateErr.text.trim());
+                console.warn("niriSuite: rejected invalid excludedApps KDL regex (cached until changed):", styleValidateErr.text.trim());
+                root._rejectedExcludedApps = root.excludedApps;
+                const sc = root._pendingSafeContent;
+                const ss = root._pendingSafeSig;
                 root._pendingStyleContent = "";
                 root._pendingStyleSig = "";
+                root._pendingSafeContent = "";
+                root._pendingSafeSig = "";
+                if (sc)
+                    root._commitFloatStyleContent(sc, ss);
             }
         }
     }

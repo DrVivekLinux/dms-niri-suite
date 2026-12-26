@@ -502,7 +502,7 @@ PluginComponent {
                     }
                 }
 
-                // macOS preset: traffic-light dots (Close, Minimize, Maximize) + subtle Tile toggle
+                // macOS preset: Theme-scaled traffic-light dots (Close, Minimize, Maximize)
                 Row {
                     id: macosControls
                     visible: root.isMacosStyle
@@ -511,14 +511,16 @@ PluginComponent {
                     rightPadding: Theme.spacingXXS
                     anchors.verticalCenter: parent.verticalCenter
 
+                    readonly property real macDotSize: Math.max(Theme.spacingM, Math.round(Theme.iconSizeSmall - Theme.spacingXXS))
+                    readonly property real macIconPx: Math.max(Theme.spacingS, Math.round(Theme.iconSizeSmall * 0.56))
                     readonly property bool clusterHovered: macCloseMouse.containsMouse || macMinMouse.containsMouse || macMaxMouse.containsMouse
 
                     // Close (semantic Theme.error)
                     Rectangle {
                         id: macCloseBtn
-                        width: 13
-                        height: 13
-                        radius: 7
+                        width: macosControls.macDotSize
+                        height: macosControls.macDotSize
+                        radius: height / 2
                         color: Theme.error
                         border.width: macCloseMouse.containsMouse ? 1 : 0
                         border.color: Theme.surfaceText
@@ -528,14 +530,14 @@ PluginComponent {
                             anchors.centerIn: parent
                             visible: macosControls.clusterHovered
                             name: "close"
-                            size: 9
+                            size: macosControls.macIconPx
                             color: Theme.surface
                         }
 
                         MouseArea {
                             id: macCloseMouse
                             anchors.fill: parent
-                            anchors.margins: -3
+                            anchors.margins: -Theme.spacingXXS
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: root.showTooltipFor(macCloseBtn, root.actionTooltip("Close"))
@@ -551,9 +553,9 @@ PluginComponent {
                     // Minimize (semantic Theme.warning)
                     Rectangle {
                         id: macMinBtn
-                        width: 13
-                        height: 13
-                        radius: 7
+                        width: macosControls.macDotSize
+                        height: macosControls.macDotSize
+                        radius: height / 2
                         color: Theme.warning
                         border.width: macMinMouse.containsMouse ? 1 : 0
                         border.color: Theme.surfaceText
@@ -563,14 +565,14 @@ PluginComponent {
                             anchors.centerIn: parent
                             visible: macosControls.clusterHovered
                             name: "remove"
-                            size: 9
+                            size: macosControls.macIconPx
                             color: Theme.surface
                         }
 
                         MouseArea {
                             id: macMinMouse
                             anchors.fill: parent
-                            anchors.margins: -3
+                            anchors.margins: -Theme.spacingXXS
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: root.showTooltipFor(macMinBtn, root.actionTooltip("Minimize"))
@@ -586,9 +588,9 @@ PluginComponent {
                     // Maximize (semantic Theme.success)
                     Rectangle {
                         id: macMaxBtn
-                        width: 13
-                        height: 13
-                        radius: 7
+                        width: macosControls.macDotSize
+                        height: macosControls.macDotSize
+                        radius: height / 2
                         color: Theme.success
                         border.width: macMaxMouse.containsMouse ? 1 : 0
                         border.color: Theme.surfaceText
@@ -598,14 +600,14 @@ PluginComponent {
                             anchors.centerIn: parent
                             visible: macosControls.clusterHovered
                             name: root.targetWindow?.isMaximized ? "close_fullscreen" : "open_in_full"
-                            size: 9
+                            size: macosControls.macIconPx
                             color: Theme.surface
                         }
 
                         MouseArea {
                             id: macMaxMouse
                             anchors.fill: parent
-                            anchors.margins: -3
+                            anchors.margins: -Theme.spacingXXS
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: root.showTooltipFor(macMaxBtn, root.actionTooltip(root.targetWindow?.isMaximized ? "Restore" : "Maximize"))
