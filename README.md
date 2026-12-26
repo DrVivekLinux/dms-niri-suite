@@ -4,15 +4,17 @@
 
 **Turn Niri into a hybrid scrolling + floating powerhouse inside DMS — complete with Specular Glass window controls, a 64-slice macOS Dock Genie, and 9 live theme-synced GLSL shaders.**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/version-1.0.4-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.4)
 [![Niri](https://img.shields.io/badge/Niri-26.04%2B-informational?style=flat-square)](https://github.com/YaLTeR/niri)
 [![DMS](https://img.shields.io/badge/DMS-2.2%2B%20Plugin-success?style=flat-square)](https://github.com/AvengeMedia/DankMaterialShell)
 [![Theme Sync](https://img.shields.io/badge/Colors-Live%20Theme%20Sync-purple?style=flat-square)](#9-live-theme-synced-glsl-shaders)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](./LICENSE)
 
-<img src="./assets/preview.png" alt="Niri Suite v1.0.0 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
-
 </div>
+
+https://github.com/user-attachments/assets/ca0b51b8-4736-4bba-9a1e-6ce7265a1789
+
+<img src="./assets/preview.png" alt="Niri Suite v1.0.4 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
 
 ---
 
@@ -108,6 +110,12 @@ include optional=true "dms/niri-suite.kdl" // niriSuite
 ```
 
 > **Tip:** Comment out or disable `focus-follows-mouse` in `~/.config/niri/config.kdl` for the best Float mode experience. Niri Suite detects it automatically and surfaces a helpful notice inside Settings.
+
+> [!NOTE]
+> After changing plugin settings (especially if editing `~/.config/dms/plugin_settings.json` directly), restart DMS to ensure all changes and Niri rules apply cleanly:
+> ```bash
+> systemctl --user restart dms.service
+> ```
 
 ---
 

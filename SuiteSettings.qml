@@ -145,6 +145,39 @@ PluginSettings {
         }
     }
 
+    // Pure-info DMS restart notice (native Theme tokens, zero hardcoded colors, registry-safe)
+    StyledRect {
+        width: parent.width
+        radius: Theme.cornerRadius
+        color: Theme.surfaceContainerHigh
+        border.width: 1
+        border.color: Theme.outlineVariant
+        implicitHeight: restartNoteContent.implicitHeight + Theme.spacingM * 2
+
+        Row {
+            id: restartNoteContent
+            anchors.fill: parent
+            anchors.margins: Theme.spacingM
+            spacing: Theme.spacingS
+
+            DIcon {
+                name: "info"
+                size: Theme.iconSizeMedium
+                color: Theme.primary
+                anchors.top: parent.top
+            }
+
+            StyledText {
+                width: parent.width - Theme.iconSizeMedium - Theme.spacingS
+                text: "After changing plugin settings, restart DMS (systemctl --user restart dms.service) to ensure all changes and Niri rules apply cleanly."
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.surfaceText
+                wrapMode: Text.WordWrap
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+    }
+
     // Contextual warning banner when Niri's focus-follows-mouse is uncommented
     StyledRect {
         width: parent.width
