@@ -2421,6 +2421,14 @@ PluginComponent {
         const spawnLines = _buildOpenFloatRuleBlock(Boolean(spawnFloatActive));
         for (let i = 0; i < spawnLines.length; i++)
             parts.push(spawnLines[i]);
+        // Override DMS's global tiled-state true so GTK/Firefox floating windows keep edge-resize cursors & hitboxes
+        parts.push(
+            "",
+            "window-rule {",
+            "    match is-floating=true",
+            "    tiled-state false",
+            "}"
+        );
         if (shadowsActive) {
             const focusedShadowHex = _colorToKdlHex(Theme.withAlpha(Theme.contrastDark, 0.36));
             const unfocusedShadowHex = _colorToKdlHex(Theme.withAlpha(Theme.contrastDark, 0.18));
