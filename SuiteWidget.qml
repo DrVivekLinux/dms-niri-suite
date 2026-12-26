@@ -101,11 +101,15 @@ PluginComponent {
     readonly property bool barControlsHiddenByPill: floatingPillEnabled && floatingPillVisible
 
     // User display settings (reactive via PluginComponent.pluginData)
-    readonly property bool showWindowControls: root.pluginData?.showWindowControls !== false
+    readonly property bool showWindowControls: root.pluginData?.showWindowControls !== undefined
+        ? Boolean(root.pluginData.showWindowControls)
+        : true
     readonly property string barDisplayStyle: (root.pluginData?.barDisplayStyle === "label" || root.pluginData?.barDisplayStyle === "icon")
         ? root.pluginData.barDisplayStyle
         : "segmented"
-    readonly property bool showDockFallbackBadge: root.pluginData?.showDockFallbackBadge === true
+    readonly property bool showDockFallbackBadge: root.pluginData?.showDockFallbackBadge !== undefined
+        ? Boolean(root.pluginData.showDockFallbackBadge)
+        : false
 
     readonly property string modeIcon: isFloatingMode ? "picture_in_picture_alt" : "view_column"
     readonly property string modeLabel: isFloatingMode ? "Float" : "Scroll"

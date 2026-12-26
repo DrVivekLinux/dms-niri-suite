@@ -220,7 +220,10 @@ PluginComponent {
     property double _activeResizeUntil: 0
     property bool _deferredStyleSync: false
 
+    property bool _completed: false
+
     Component.onCompleted: {
+        _completed = true;
         reloadSettings();
         loadPersistedState();
         publishAllState();
@@ -231,6 +234,16 @@ PluginComponent {
         csdReadProcess.running = true;
         outputsProcess.running = true;
         eventStreamProcess.running = true;
+    }
+
+    onPluginServiceChanged: {
+        if (root._completed && root.pluginService && !root._destroying) {
+            reloadSettings();
+            loadPersistedState();
+            publishAllState();
+            _ensureFloatStyleInclude();
+            _syncFloatStyleFile();
+        }
     }
 
     Component.onDestruction: {
@@ -292,9 +305,10 @@ PluginComponent {
     }
 
     function reloadSettings() {
-        const data = (root.pluginService && root.pluginId)
+        const rawData = (root.pluginService && root.pluginId)
             ? SettingsData.getPluginSettingsForPlugin(root.pluginId)
-            : (root.pluginData || {});
+            : root.pluginData;
+        const data = (rawData && typeof rawData === "object") ? rawData : {};
 
         root.modeScope = data.modeScope === "global" ? "global" : "per-workspace";
         root.minimizeTarget = (data.minimizeTarget === "panel" || data.minimizeTarget === "popout")
@@ -306,11 +320,11 @@ PluginComponent {
         root.cascadeOffset = _clampInt(data.cascadeOffset, 0, 120, 32);
         root.excludedApps = typeof data.excludedApps === "string" ? data.excludedApps : "";
         const prevCsdEnabled = root.csdSyncEnabled;
-        root.showWindowControls = data.showWindowControls !== false;
-        root.showDockFallbackBadge = data.showDockFallbackBadge === true;
-        root.csdSyncEnabled = data.csdSyncEnabled !== false;
+        root.showWindowControls = data.showWindowControls !== undefined ? Boolean(data.showWindowControls) : true;
+        root.showDockFallbackBadge = data.showDockFallbackBadge !== undefined ? Boolean(data.showDockFallbackBadge) : false;
+        root.csdSyncEnabled = data.csdSyncEnabled !== undefined ? Boolean(data.csdSyncEnabled) : true;
         root.windowStylePreset = data.windowStylePreset === "macos" ? "macos" : "cosmic";
-        root.floatingPillEnabled = data.floatingPillEnabled !== false;
+        root.floatingPillEnabled = data.floatingPillEnabled !== undefined ? Boolean(data.floatingPillEnabled) : true;
         root.floatingPillStyle = data.floatingPillStyle === "floating-pill"
             ? "floating-pill"
             : "sticky-tab";
@@ -321,13 +335,13 @@ PluginComponent {
             ? data.floatingPillPosition
             : "top-right";
         root.floatingPillYOffset = _clampInt(data.floatingPillYOffset, -32, 24, 0);
-        root.floatingPillIdleFade = data.floatingPillIdleFade === true;
-        root.zenWhisperEnabled = data.zenWhisperEnabled === true;
+        root.floatingPillIdleFade = data.floatingPillIdleFade !== undefined ? Boolean(data.floatingPillIdleFade) : false;
+        root.zenWhisperEnabled = data.zenWhisperEnabled !== undefined ? Boolean(data.zenWhisperEnabled) : false;
         root.zenWhisperDelayMs = _clampInt(data.zenWhisperDelayMs, 500, 15000, 2500);
-        root.preventPanelCollision = data.preventPanelCollision !== false;
-        root.squareMaximizedCorners = data.squareMaximizedCorners !== false;
-        root.floatingShadowsEnabled = data.floatingShadowsEnabled === true;
-        root.floatingDepthShadows = data.floatingDepthShadows !== false;
+        root.preventPanelCollision = data.preventPanelCollision !== undefined ? Boolean(data.preventPanelCollision) : true;
+        root.squareMaximizedCorners = data.squareMaximizedCorners !== undefined ? Boolean(data.squareMaximizedCorners) : true;
+        root.floatingShadowsEnabled = data.floatingShadowsEnabled !== undefined ? Boolean(data.floatingShadowsEnabled) : false;
+        root.floatingDepthShadows = data.floatingDepthShadows !== undefined ? Boolean(data.floatingDepthShadows) : true;
         const validEventShader = v => (
             v === "prism" || v === "ember" || v === "crt" ||
             v === "portal" || v === "glitch" || v === "laser" ||
@@ -357,8 +371,8 @@ PluginComponent {
         if (root.minimizeRestoreStyle !== "genie" || root.animationsDisabled) {
             _clearAllVeils(true);
         }
-        root.snapHoverPreview = data.snapHoverPreview !== false;
-        root.showModeSwitchHud = data.showModeSwitchHud !== false;
+        root.snapHoverPreview = data.snapHoverPreview !== undefined ? Boolean(data.snapHoverPreview) : true;
+        root.showModeSwitchHud = data.showModeSwitchHud !== undefined ? Boolean(data.showModeSwitchHud) : true;
         _updateTopBarClearance();
         root._excludedRegexes = _compileExcludedPatterns(root.excludedApps);
 
@@ -388,8 +402,7 @@ PluginComponent {
             }
         }
         _publishFocusedGeometry();
-        if (root._floatStyleIncludeChecked)
-            _syncFloatStyleFile();
+        _syncFloatStyleFile();
     }
 
     function loadPersistedState() {
@@ -460,8 +473,15 @@ PluginComponent {
         _publish("minimizedByApp", root.minimizedByApp);
         _publish("minimizedCount", root.minimizedList.length);
         _publish("streamConnected", root.streamConnected);
+        _publish("windowStylePreset", root.windowStylePreset);
         _publish("floatingPillEnabled", root.floatingPillEnabled);
         _publish("floatingPillColorMode", root.floatingPillColorMode);
+        _publish("zenWhisperEnabled", root.zenWhisperEnabled);
+        _publish("openShaderPreset", root.openShaderPreset);
+        _publish("closeShaderPreset", root.closeShaderPreset);
+        _publish("resizeShaderPreset", root.resizeShaderPreset);
+        _publish("topBarClearance", root.topBarClearance);
+        _publish("safeArea", root.safeArea);
         _publish("focusedWindowGeometry", root.focusedWindowGeometry);
         _publish("focusFollowsMouseDetected", root.focusFollowsMouseDetected);
         _publish("detectedBorderMode", root.detectedBorderMode);
@@ -2413,7 +2433,7 @@ PluginComponent {
             veilWatchdogTimer.stop();
     }
 
-    function _buildFloatStyleContent(squareActive, shadowsActive, openPreset, closePreset, resizePreset, spawnFloatActive, veiledMap) {
+    function _buildFloatStyleContent(squareActive, shadowsActive, openPreset, closePreset, resizePreset, spawnFloatActive, veiledMap, squareAppId) {
         const parts = ["// Managed by niriSuite — auto-included via optional=true."];
         const shaderLines = _buildShaderAnimationBlock(openPreset, closePreset, resizePreset);
         for (let i = 0; i < shaderLines.length; i++)
@@ -2460,10 +2480,14 @@ PluginComponent {
             );
         }
         if (squareActive) {
+            const sqApp = String(squareAppId || "");
+            const sqMatch = sqApp
+                ? ("    match app-id=" + _kdlRawString("^" + _escapeRegexLiteral(sqApp) + "$") + " is-floating=true is-active=true")
+                : "    match is-floating=true is-active=true";
             parts.push(
                 "",
                 "window-rule {",
-                "    match is-floating=true is-focused=true",
+                sqMatch,
                 "    geometry-corner-radius 0",
                 "    clip-to-geometry true",
                 "    border { off; }",
@@ -2533,9 +2557,10 @@ PluginComponent {
             getWorkspaceMode(win.workspace_id) === "float" &&
             (String(win.id) in root._maximizedFloatGeometry)
         );
+        const squareAppId = squareActive && win.app_id ? String(win.app_id) : "";
         const activeMode = getWorkspaceMode(root.activeWorkspaceId);
         const spawnFloatActive = activeMode === "float";
-        const content = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows);
+        const content = _buildFloatStyleContent(squareActive, root.floatingDepthShadows, root.openShaderPreset, root.closeShaderPreset, root.resizeShaderPreset, spawnFloatActive, root._veiledWindows, squareAppId);
         root._lastSyncedSpawnMode = activeMode;
         if (content === root._lastFloatStyleContent)
             return;
@@ -3999,6 +4024,15 @@ PluginComponent {
                 delete nextMax[idKey];
                 root._maximizedFloatGeometry = nextMax;
                 _clearPending("_maxFloatTransitionUntil", idKey);
+                // Clear any lingering manual-resize debounce so unmaximize syncs corners immediately
+                if (root.isInteractiveResizing || root._deferredStyleSync) {
+                    activeResizeSettleTimer.stop();
+                    root.isInteractiveResizing = false;
+                    root.activeResizeWindowId = -1;
+                    root._activeResizeUntil = 0;
+                    root._deferredStyleSync = false;
+                    _publish("isInteractiveResizing", false);
+                }
 
                 const restoreX = Math.max(0, Math.round(Number(saved.workX) || 0));
                 const rawRestoreY = Math.max(0, Math.round(Number(saved.workY) || 0));
@@ -4012,6 +4046,7 @@ PluginComponent {
                 enqueueAction(["set-window-height", "--id", idKey, String(restoreH)]);
                 enqueueAction(_formatMoveFloatingArgs(idKey, restoreX, restoreY));
                 enqueueAction(["focus-window", "--id", idKey]);
+                _syncFloatStyleFile();
                 _refreshActiveWindow();
                 return true;
             }
@@ -4038,7 +4073,16 @@ PluginComponent {
                 height: Math.max(150, Math.round(Number(size[1]) || 600))
             };
             root._maximizedFloatGeometry = nextMax;
-            _markPending("_maxFloatTransitionUntil", idKey, 400);
+            _markPending("_maxFloatTransitionUntil", idKey, 650);
+            // Clear any lingering manual-resize debounce so programmatic maximize applies square corners immediately
+            if (root.isInteractiveResizing || root._deferredStyleSync) {
+                activeResizeSettleTimer.stop();
+                root.isInteractiveResizing = false;
+                root.activeResizeWindowId = -1;
+                root._activeResizeUntil = 0;
+                root._deferredStyleSync = false;
+                _publish("isInteractiveResizing", false);
+            }
             if (idKey in root._snappedFloatState) {
                 const nextSnapClear = Object.assign({}, root._snappedFloatState);
                 delete nextSnapClear[idKey];
@@ -4050,6 +4094,7 @@ PluginComponent {
             enqueueAction(["set-window-height", "--id", idKey, "100%"]);
             enqueueAction(_formatMoveFloatingArgs(idKey, 0, 0));
             enqueueAction(["focus-window", "--id", idKey]);
+            _syncFloatStyleFile();
             _refreshActiveWindow();
             return true;
         }
