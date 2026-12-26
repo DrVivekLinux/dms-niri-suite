@@ -698,7 +698,7 @@ PluginSettings {
 
                 Column {
                     width: Math.max(0, parent.width - Theme.iconSizeMedium - copyBindsBtn.implicitWidth - Theme.spacingS * 2)
-                    spacing: 2
+                    spacing: Theme.spacingXXS
                     anchors.verticalCenter: parent.verticalCenter
 
                     StyledText {

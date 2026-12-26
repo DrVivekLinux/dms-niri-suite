@@ -4,7 +4,7 @@
 
 **Turn Niri into a hybrid scrolling + floating powerhouse inside DMS — complete with Specular Glass window controls, a 64-slice macOS Dock Genie, and 9 live theme-synced GLSL shaders.**
 
-[![Version](https://img.shields.io/badge/version-1.0.8-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.8)
+[![Version](https://img.shields.io/badge/version-1.0.9-blue?style=flat-square)](https://github.com/DrVivekLinux/dms-niri-suite/releases/tag/v1.0.9)
 [![Niri](https://img.shields.io/badge/Niri-26.04%2B-informational?style=flat-square)](https://github.com/YaLTeR/niri)
 [![DMS](https://img.shields.io/badge/DMS-2.2%2B%20Plugin-success?style=flat-square)](https://github.com/AvengeMedia/DankMaterialShell)
 [![Theme Sync](https://img.shields.io/badge/Colors-Live%20Theme%20Sync-purple?style=flat-square)](#9-live-theme-synced-glsl-shaders)
@@ -14,7 +14,7 @@
 
 https://github.com/user-attachments/assets/ca0b51b8-4736-4bba-9a1e-6ce7265a1789
 
-<img src="./assets/preview.png" alt="Niri Suite v1.0.8 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
+<img src="./assets/preview.png" alt="Niri Suite v1.0.9 preview showing floating window with Specular Glass sticky tab and DankBar segmented switcher" width="100%" />
 
 ---
 
@@ -85,7 +85,8 @@ Mix and match **independent** presets for Window Open, Window Close, and Window 
 ### 7. Zero-Overhead Architecture
 - Strict **4-file QML architecture**: `SuiteDaemon.qml`, `SuiteOverlay.qml`, `SuiteSettings.qml`, `SuiteWidget.qml`.
 - Event-driven live state via DMS's built-in `NiriService` (`NiriService.windows`, `NiriService.allWorkspaces`, `NiriService.outputs`, `NiriService.send`) — **~0% idle CPU**, zero duplicate event streams, `dms:niri-suite-stash-fx` strictly unmapped at rest.
-- Clean teardown on unload/reload (`Component.onDestruction` clears veil rules, open-float rules, `tiled-state false`, and shader overrides).
+- Clean teardown on unload/reload (`Component.onDestruction` moves minimized windows back from `scratchpad:dms-minimized` and clears veil rules, open-float rules, `tiled-state false`, and shader overrides).
+- **Uninstall / disable tip:** Run `dms ipc call niriSuite restoreAll` beforehand as a manual safety command if you want to confirm all minimized windows are restored before removing the plugin.
 - **Privacy & window rules disclosure:** Minimize animations (enabled by default) capture the output in memory (up to 6 snapshots, never written to disk or sent anywhere). While loaded, Niri Suite sets `tiled-state false` on floating windows so GTK/Firefox CSD edge resize handles remain active.
 - **Zero hardcoded hex literals** — 100% DMS `Theme.*` tokens.
 

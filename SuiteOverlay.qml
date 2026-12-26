@@ -1796,11 +1796,11 @@ PanelWindow {
             visible: !overlay._stashFxCapturing && overlay._stashFxActive && stashFxWindow.isGenie && genieClipHost.u > 0.35
             readonly property real shimmerAlpha: Math.sin(Math.min(1.0, stashFxWindow.p) * Math.PI) * 0.16
             readonly property bool horiz: genieClipHost.isHorizDock
-            width: horiz ? (genieClipHost.mouthHalf * 2 + 10) : 2
-            height: horiz ? 2 : (genieClipHost.mouthHalf * 2 + 10)
+            width: horiz ? (genieClipHost.mouthHalf * 2 + Theme.spacingS + Theme.spacingXXS) : Theme.spacingXXS
+            height: horiz ? Theme.spacingXXS : (genieClipHost.mouthHalf * 2 + Theme.spacingS + Theme.spacingXXS)
             x: horiz ? (genieClipHost.dockX - width / 2) : (genieClipHost.isLeft ? genieClipHost.dockX : genieClipHost.dockX - width)
             y: horiz ? (genieClipHost.isTop ? genieClipHost.dockY : genieClipHost.dockY - height) : (genieClipHost.dockY - height / 2)
-            radius: 1
+            radius: Math.max(1, Math.round(Theme.spacingXXS / 2))
             color: Theme.withAlpha(Theme.primary, shimmerAlpha)
         }
 
@@ -1818,7 +1818,7 @@ PanelWindow {
             readonly property real winBot: overlay._stashFxY + overlay._stashFxH
             readonly property real dockX: overlay._stashDockTargetX
             readonly property real dockY: overlay._stashDockTargetY
-            readonly property real mouthHalf: overlay._stashDockMouthHalfW + 6
+            readonly property real mouthHalf: overlay._stashDockMouthHalfW + Theme.spacingXS + Theme.spacingXXS
             readonly property real riseY: dockY + (winBot - dockY) * eOut
             readonly property real curHalfW: mouthHalf + ((overlay._stashFxW * 0.5) - mouthHalf) * eOut
             readonly property real topCenterX: dockX + ((winLeft + winRight) * 0.5 - dockX) * eOut
@@ -1867,9 +1867,9 @@ PanelWindow {
             // Luminous bottom-edge bloom gliding smoothly upward onto the rising window's bottom perimeter
             Rectangle {
                 x: dockRiseHost.topL
-                y: dockRiseHost.riseY - 12
-                width: Math.max(40, dockRiseHost.topR - dockRiseHost.topL)
-                height: 24
+                y: dockRiseHost.riseY - Theme.spacingM
+                width: Math.max(Theme.iconSizeLarge + Theme.spacingS, dockRiseHost.topR - dockRiseHost.topL)
+                height: Theme.iconSize
                 opacity: dockRiseHost.fade
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Theme.withAlpha(Theme.primary, 0.0) }
@@ -1883,9 +1883,9 @@ PanelWindow {
             Rectangle {
                 x: dockRiseHost.dockX - width / 2
                 y: dockRiseHost.dockY - height / 2
-                width: dockRiseHost.mouthHalf * 2 + 24 * dockRiseHost.eOut
-                height: 4
-                radius: 2
+                width: dockRiseHost.mouthHalf * 2 + Theme.iconSize * dockRiseHost.eOut
+                height: Theme.spacingXS
+                radius: Theme.cornerRadiusXXS
                 color: Theme.withAlpha(overlay._stashBrightAccent, dockRiseHost.fade * 0.85)
             }
         }

@@ -285,6 +285,48 @@ PluginComponent {
         _pendingVeilLiftIds = ({});
         _pendingMinimizeStashes = [];
         _flushPendingGenieRestore();
+        // Synchronously move any minimized windows off scratchpad:dms-minimized before tearing down
+        if (typeof NiriService !== "undefined" && typeof NiriService.send === "function") {
+            const minKeys = Object.keys(root.minimizedWindows || {});
+            const liveList = Array.isArray(NiriService.windows) ? NiriService.windows : root.windows;
+            let movedAny = false;
+            for (let i = 0; i < minKeys.length; i++) {
+                const entry = root.minimizedWindows[minKeys[i]];
+                if (!entry || entry.id === undefined)
+                    continue;
+                const wid = Number(entry.id);
+                let liveWin = null;
+                for (let j = 0; j < liveList.length; j++) {
+                    if (liveList[j] && Number(liveList[j].id) === wid) {
+                        liveWin = liveList[j];
+                        break;
+                    }
+                }
+                if (!liveWin || !_isStashWorkspaceId(liveWin.workspace_id))
+                    continue;
+                const target = _resolveRestoreWorkspace(entry) || _resolveCurrentWorkspaceRef(null);
+                const refObj = (target && target.ref) ? _niriRefFromStr(target.ref) : { Index: 1 };
+                NiriService.send({
+                    Action: {
+                        MoveWindowToWorkspace: {
+                            window_id: wid,
+                            reference: refObj,
+                            focus: false
+                        }
+                    }
+                });
+                movedAny = true;
+            }
+            if (movedAny || minKeys.length > 0) {
+                root.minimizedWindows = ({});
+                root.minimizedList = [];
+                root.minimizedByApp = ({});
+                persistMinimized();
+                _publish("minimizedWindows", []);
+                _publish("minimizedList", []);
+                _publish("minimizedCount", 0);
+            }
+        }
         themeShaderSyncTimer.stop();
         niriToastRestoreTimer.stop();
         if (root._suppressingNiriToast) {

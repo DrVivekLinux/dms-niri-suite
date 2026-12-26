@@ -884,7 +884,7 @@ PluginComponent {
                                     Column {
                                         width: parent.width - Theme.iconSizeMedium - closeRowBtn.width - Theme.spacingS * 2
                                         anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 1
+                                        spacing: Math.max(1, Math.round(Theme.spacingXXS / 2))
 
                                         StyledText {
                                             width: parent.width
